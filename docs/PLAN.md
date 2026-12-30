@@ -1,0 +1,49 @@
+# Candy 计划
+
+Sweetest 专用客户端：原生 macOS 桌面 app，zrowui（Blood）绘制，TUI 风格（vercel-labs/tui 参考）。
+
+## 取舍
+
+保留：文件夹 → 会话边栏、单画布对话流（用户行/助手正文/工具行/工具输出/错误）、流式输出、
+停止本轮、轮次/耗时/用量一行摘要、同色等宽工具输出、设置（模型/Base URL/Key/cwd/max-turns/时间预算/主题）、
+会话 JSONL 与 trace 共用。
+
+去掉：远程/配对/Web、工作流归档、拆分 pane、终端仿真/PTY、notch 用量、Tailscale、权限页、i18n 大框架。
+
+## 架构
+
+- 客户端：本仓库，zrowui 包，spawn `sweetest serve --stdio` 子进程；管道读取放到 zrowui Lane 后台线程，
+  事件转成 Msg 驱动 update/view，主线程不碰 LLM/bash/QuickJS。
+- sweetest 侧：agent.blood 改为向事件 sink 发结构化事件，CLI 行为不变；新增 `sweetest serve --stdio`，
+  stdin 收请求、stdout 只走协议事件。
+- 协议事件：turn.start / text.delta / tool.start / tool.end / turn.end / error / state / session.list
+  请求：session.new、session.list、session.load、session.send、run.cancel、config.set
+
+## 界面
+
+- 220pt 可折叠侧栏 + 全高滚动输出区 + 两行输入框；界面字体跟随系统，输出区等宽
+  （JetBrains Mono，中文回退 PingFang SC），按字符列对齐，可选中可复制可滚轮。
+- 用户 `❯ 你的话`；助手正文等宽流式，末尾方块光标；工具行 `● bash(npm test)  12.3s ✓` 可展开缩进输出，
+  超过约 20 行显示 `… +N 行（点击展开）`；diff 绿/红 +/−；轮次尾 `── 14s · 3 turns · 12.4k tokens ──`。
+- 虚拟滚动只渲染可视区。
+- 键盘：Enter 发送、Shift+Enter 换行、Esc 停止、Cmd+K 命令面板、↑/↓ 历史、PgUp/PgDn、Cmd+C 复制、
+  Cmd+B 折叠侧栏、Cmd+N 新会话。
+
+## 里程碑
+
+| # | 内容 | 验证 |
+|---|---|---|
+| 0 | zrowui 探针：counter + 多行文本输入 + 中文/等宽字体 + 复制粘贴 + Lane 读子进程输出 | 离屏 AppSession 出图 + 一次真实子进程回显 |
+| 1 | sweetest 加事件 sink + serve --stdio；CLI 输出不变 | blood test 全过；协议冒烟；FHT 对照不改结果 |
+| 2 | 客户端骨架：spawn 子进程、单会话发送、流式正文与工具行、停止、侧栏会话列表/新建/继续 | AppSession 假事件流读屏断言；真实跑一次 agent 任务 |
+| 3 | 类终端输出打磨：虚拟滚动、工具行折叠、截断提示、diff 着色、命令面板、快捷键、浅/深主题 | 离屏截图审查；长输出滚动帧时间 |
+| 4 | 设置与状态：模型/URL/Key/cwd/max-turns/时间预算、窗口尺寸与会话恢复 | 临时 SWEETEST_HOME 测试 |
+| 5 | 打包发布：Sweetest.app/Candy.app、图标、签名+公证+staple、DMG、自更新 | spctl 通过；app 内更新 |
+| 6 | 回归与隔离：测试全在临时目录；真实数据目录无变化；FHT 同口径记录 | 前后比对 |
+
+## 待定（用户未反对即按默认）
+
+1. UI 框架 zrowui（Blood）。
+2. app spawn `sweetest serve` 子进程。
+3. 不做文件抽屉、成本统计页（只留一行用量摘要）。
+4. 先 macOS arm64 正式签名分发。

@@ -1,0 +1,5 @@
+build/
+.blood/
+.DS_Store
+*.log
+RELEASE_NOTES.md
