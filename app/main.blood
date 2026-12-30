@@ -767,7 +767,7 @@ pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
         )
     }
     let side = zrowui_ui.scroll_area<Msg>(
-        zrowui_ui.Style.new().flex_col().width(216.0f32).padding_left(16.0f32).padding_right(10.0f32).padding_top(16.0f32).padding_bottom(12.0f32).gap(8.0f32)
+        zrowui_ui.Style.new().flex_col().width(216.0f32).padding_left(16.0f32).padding_right(10.0f32).padding_top(46.0f32).padding_bottom(12.0f32).gap(8.0f32)
             .background_gradient([0.0f32, 0.0f32], [0.0f32, 1.0f32], [
                 zrowui_ui.GradientStop.at(zrowui_ui.hex(0xF4EEDFu32), 0.0f32),
                 zrowui_ui.GradientStop.at(zrowui_ui.hex(0xF1EBDBu32), 1.0f32),
@@ -869,6 +869,7 @@ pub fn main() -> u8 {
         let bin = sweetest_bin()
         let window = zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32)
         window.clear_color = zrowui_ui.hex(0xF2ECDEu32)
+        window.capture_readable = false
         let jobs: zrowui_lane.Lane<Job, Msg> = zrowui_lane.Lane.new()
         let port = jobs.port
         scope {

@@ -2,7 +2,13 @@ Package {
     name: "candy"
     version: "0.0.1"
     entry: "candy.main"
-    ffi: Ffi {}
+    ffi: Ffi {
+        macos: Link {
+            c_sources: ["native/win_chrome.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["AppKit"]
+        }
+    }
     deps: [
         Dep {
             name: "zrowui_ui"
