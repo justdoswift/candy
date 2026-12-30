@@ -23,7 +23,7 @@ test "motion: model menu opens with enter and closes with faster exit" {
     provide { zrowui_ui.Headless, std.sys.Host } {
         let dir = "/tmp/candy-motion-shots"
         let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
-        let sess = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy motion", 1080u32, 720u32))?
+        let sess = zrowui_ui.AppSession.new<Msg>(app_config("Candy motion", 1080u32, 720u32))?
         defer sess.close()
         sess.set_time_ms(0u64)
         sess.mount(view_main(motion_state()))
@@ -61,7 +61,7 @@ test "motion: model menu opens with enter and closes with faster exit" {
 test "motion: appended transcript line fades in and settles" {
     provide { zrowui_ui.Headless, std.sys.Host } {
         let dir = "/tmp/candy-motion-shots"
-        let sess = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy motion", 1080u32, 720u32))?
+        let sess = zrowui_ui.AppSession.new<Msg>(app_config("Candy motion", 1080u32, 720u32))?
         defer sess.close()
         sess.set_time_ms(0u64)
         sess.mount(view_main(motion_state()))
@@ -101,7 +101,7 @@ test "motion: running indicator breathes while running" {
         let r = motion_state()
         r.running = true
         r.status = "running"
-        let sess = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy motion", 1080u32, 720u32))?
+        let sess = zrowui_ui.AppSession.new<Msg>(app_config("Candy motion", 1080u32, 720u32))?
         defer sess.close()
         sess.set_time_ms(0u64)
         sess.mount(view_main(r))
@@ -124,7 +124,7 @@ test "motion: running indicator breathes while running" {
 
 test "motion: new-session button press is instant and release eases back" {
     provide { zrowui_ui.Headless, std.sys.Host } {
-        let sess = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy motion", 1080u32, 720u32))?
+        let sess = zrowui_ui.AppSession.new<Msg>(app_config("Candy motion", 1080u32, 720u32))?
         defer sess.close()
         sess.set_time_ms(0u64)
         sess.mount(view_main(motion_state()))

@@ -45,13 +45,13 @@ test "render polish evidence states" {
         let dir = "/tmp/candy-polish-shots"
         let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
 
-        let a = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        let a = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
         defer a.close()
         a.mount(view_main(sample_state()))
         let _ = a.step_frame()?
         a.save_png("${dir}/01-conversation.png")?
 
-        let b = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        let b = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
         defer b.close()
         b.mount(view_main(empty_state()))
         let _ = b.step_frame()?
@@ -63,7 +63,7 @@ test "render polish evidence states" {
         r.lines.push(line("tool_active", "◌", "codemode(await tools.write({path: \"tests/empty.rs\", content: ...}))"))
         r.running = true
         r.status = "running"
-        let c = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        let c = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
         defer c.close()
         c.mount(view_main(r))
         let _ = c.step_frame()?
@@ -76,25 +76,25 @@ test "render polish evidence states" {
         e.lines.push(line("hint", " ", "检查 SWEETEST_API_KEY 后重试，或重新发送上一条消息。"))
         e.lines.push(line("meta", " ", "■ 已停止本轮"))
         e.status = "error"
-        let d = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        let d = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
         defer d.close()
         d.mount(view_main(e))
         let _ = d.step_frame()?
         d.save_png("${dir}/04-error.png")?
 
-        let n = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 720u32, 600u32))?
+        let n = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 720u32, 600u32))?
         defer n.close()
         n.mount(view_main_w(sample_state(), 720.0f32))
         let _ = n.step_frame()?
         n.save_png("${dir}/05-narrow-720.png")?
 
-        let w = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1440u32, 900u32))?
+        let w = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1440u32, 900u32))?
         defer w.close()
         w.mount(view_main_w(sample_state(), 1440.0f32))
         let _ = w.step_frame()?
         w.save_png("${dir}/06-wide-1440.png")?
 
-        let q = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        let q = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
         defer q.close()
         q.mount(view_main(long_state()))
         let _ = q.step_frame()?
@@ -102,7 +102,7 @@ test "render polish evidence states" {
 
         let m = sample_state()
         m.model_menu = true
-        let mm = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        let mm = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
         defer mm.close()
         mm.mount(view_main(m))
         let _ = mm.step_frame()?

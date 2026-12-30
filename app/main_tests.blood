@@ -82,7 +82,7 @@ test "view mounts composer, sessions and transcript" {
         s.lines.push(line("assistant", " ", "hi there"))
         s.lines.push(line("tool", "●", "codemode(bash echo hi)  12ms ✓"))
         s.lines.push(line("meta", " ", "── 1 轮 · 1 秒 · 15 词元 ──"))
-        let sess = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy test", 1080u32, 720u32))?
+        let sess = zrowui_ui.AppSession.new<Msg>(app_config("Candy test", 1080u32, 720u32))?
         defer sess.close()
         sess.mount(view_main(s))
         let _ = sess.step_frame()?
@@ -109,7 +109,7 @@ test "view mounts composer, sessions and transcript" {
 
 test "empty state guides the next step" {
     provide { zrowui_ui.Headless, std.sys.Host } {
-        let sess = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy empty", 1080u32, 720u32))?
+        let sess = zrowui_ui.AppSession.new<Msg>(app_config("Candy empty", 1080u32, 720u32))?
         defer sess.close()
         sess.mount(view_main(empty_state()))
         let _ = sess.step_frame()?
