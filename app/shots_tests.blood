@@ -84,13 +84,13 @@ test "render polish evidence states" {
 
         let n = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 720u32, 600u32))?
         defer n.close()
-        n.mount(view_main(sample_state()))
+        n.mount(view_main_w(sample_state(), 720.0f32))
         let _ = n.step_frame()?
         n.save_png("${dir}/05-narrow-720.png")?
 
         let w = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1440u32, 900u32))?
         defer w.close()
-        w.mount(view_main(sample_state()))
+        w.mount(view_main_w(sample_state(), 1440.0f32))
         let _ = w.step_frame()?
         w.save_png("${dir}/06-wide-1440.png")?
 

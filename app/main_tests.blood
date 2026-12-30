@@ -15,7 +15,7 @@ test "event stream builds transcript and stats" {
     assert s.tool_row == -1i64
     assert s.lines[1u64].kind == "tool"
     let t1 = s.lines[1u64].text.clone()
-    assert t1.ends_with("12ms ✓")
+    assert t1.ends_with("12ms ✓")
     let n = s.lines.len()
     assert n == 4u64
     let has_nested = false
