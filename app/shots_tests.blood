@@ -1,0 +1,97 @@
+namespace candy
+
+fn sample_state() -> State {
+    let s = empty_state()
+    s.sessions.push(SessionRow { id: "s-1798616513273", title: "修复 src/parser.rs 里 panic 的边界", messages: 18u64 })
+    s.sessions.push(SessionRow { id: "s-cargo-flight-fix", title: "排查 cargo flight dispatch 测试失败", messages: 46u64 })
+    s.sessions.push(SessionRow { id: "s-notes-cleanup", title: "整理本周的发布说明", messages: 4u64 })
+    s.current = "s-1798616513273"
+    s.status = "ready"
+    s.lines.push(line("user", "❯", "修复 src/parser.rs 里 panic 的边界，并跑一遍测试"))
+    s.lines.push(line("assistant", " ", "我先看一下报错和相关的解析代码。"))
+    s.lines.push(line("tool", "●", "codemode(cargo test parser 2>&1 | tail -40)  412ms ✓"))
+    s.lines.push(line("nested", " ↳", "bash(cargo test parser 2>&1 | tail -40)  388ms ✓"))
+    s.lines.push(line("nested", " ↳", "read(src/parser.rs 1..220)  2ms ✓"))
+    s.lines.push(line("output", " ", "running 14 tests"))
+    s.lines.push(line("output", " ", "test parser::empty_input ... FAILED"))
+    s.lines.push(line("output", " ", "assertion `left == right` failed"))
+    s.lines.push(line("output", " ", "  left: Some(0)"))
+    s.lines.push(line("output", " ", " right: None"))
+    s.lines.push(line("assistant", " ", "找到了：空输入时 `peek()` 返回 `Some(0)`，下一行 `self.next()` 越界。我把空输入单独短路处理。"))
+    s.lines.push(line("tool", "●", "codemode(await tools.edit({path: \"src/parser.rs\", edits: [...]}))  6ms ✓"))
+    s.lines.push(line("nested", " ↳", "edit(src/parser.rs)  4ms ✓"))
+    s.lines.push(line("meta", " ", "── 3 轮 · 14 秒 · 2,481 词元 ──"))
+    s
+}
+
+fn long_state() -> State {
+    let l = sample_state()
+    for i in 0u64..40u64 {
+        l.lines.push(line("assistant", " ", "第 ${i} 段输出：检查第 ${i} 个用例的结果并记录差异。"))
+        l.lines.push(line("tool", "●", "codemode(await tools.bash({command: \"cargo test case_${i}\", timeout: 30}))  18ms ✓"))
+    }
+    l
+}
+
+test "render polish evidence states" {
+    provide { zrowui_ui.Headless, std.sys.Host } {
+        let dir = "/tmp/candy-polish-shots"
+        let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
+
+        let a = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        defer a.close()
+        a.mount(view_main(sample_state()))
+        let _ = a.step_frame()?
+        a.save_png("${dir}/01-conversation.png")?
+
+        let b = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        defer b.close()
+        b.mount(view_main(empty_state()))
+        let _ = b.step_frame()?
+        b.save_png("${dir}/02-empty.png")?
+
+        let r = sample_state()
+        r.lines.push(line("user", "❯", "再帮我加一个回归测试"))
+        r.lines.push(line("assistant", " ", "好，我先写最小复现用例，"))
+        r.lines.push(line("tool_active", "◌", "codemode(await tools.write({path: \"tests/empty.rs\", content: ...}))"))
+        r.running = true
+        r.status = "running"
+        let c = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        defer c.close()
+        c.mount(view_main(r))
+        let _ = c.step_frame()?
+        c.save_png("${dir}/03-running.png")?
+
+        let e = sample_state()
+        e.lines.push(line("user", "❯", "继续"))
+        e.lines.push(line("assistant", " ", ""))
+        e.lines.push(line("error", "!", "凭据无效：HTTP 401: unauthorized"))
+        e.lines.push(line("hint", " ", "检查 SWEETEST_API_KEY 后重试，或重新发送上一条消息。"))
+        e.lines.push(line("meta", " ", "■ 已停止本轮"))
+        e.status = "error"
+        let d = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        defer d.close()
+        d.mount(view_main(e))
+        let _ = d.step_frame()?
+        d.save_png("${dir}/04-error.png")?
+
+        let n = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 720u32, 600u32))?
+        defer n.close()
+        n.mount(view_main(sample_state()))
+        let _ = n.step_frame()?
+        n.save_png("${dir}/05-narrow-720.png")?
+
+        let w = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1440u32, 900u32))?
+        defer w.close()
+        w.mount(view_main(sample_state()))
+        let _ = w.step_frame()?
+        w.save_png("${dir}/06-wide-1440.png")?
+
+        let q = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32))?
+        defer q.close()
+        q.mount(view_main(long_state()))
+        let _ = q.step_frame()?
+        q.save_png("${dir}/07-long-transcript.png")?
+        assert true
+    }
+}

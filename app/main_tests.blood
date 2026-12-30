@@ -9,37 +9,66 @@ test "event stream builds transcript and stats" {
     assert s.lines[0u64].kind == "assistant"
     assert s.lines[0u64].text == "Hi there"
     apply_event(mut s, "{\"type\":\"tool.start\",\"turn\":1,\"id\":\"c1\",\"name\":\"codemode\",\"args\":\"{\\\"code\\\":\\\"await tools.bash({command: echo hi})\\\"}\"}")
-    assert s.lines[s.lines.len() - 1u64].kind == "tool"
+    assert s.lines[s.lines.len() - 1u64].kind == "tool_active"
     assert s.tool_row == 1i64
     apply_event(mut s, "{\"type\":\"tool.end\",\"turn\":1,\"id\":\"c1\",\"name\":\"codemode\",\"ok\":true,\"duration_ms\":12,\"output\":\"hi\",\"error\":\"\",\"nested\":[{\"tool\":\"bash\",\"ms\":3,\"ok\":true,\"out_len\":2,\"args\":\"echo hi\"}]}")
     assert s.tool_row == -1i64
-    assert s.lines.len() >= 4u64
+    assert s.lines[1u64].kind == "tool"
+    let t1 = s.lines[1u64].text.clone()
+    assert t1.ends_with("12ms ✓")
+    let n = s.lines.len()
+    assert n == 4u64
+    let has_nested = false
+    let has_output = false
+    for i in 0u64..n {
+        if s.lines[i].kind == "nested" { has_nested = true }
+        if s.lines[i].kind == "output" && s.lines[i].text == "hi" { has_output = true }
+    }
+    assert has_nested
+    assert has_output
     apply_event(mut s, "{\"type\":\"run.end\",\"turns\":1,\"elapsed_ms\":500,\"prompt_tokens\":10,\"completion_tokens\":5,\"tool_calls\":1,\"error\":\"\"}")
-    assert s.stats == "── 1 turns · 500ms · 15 tokens ──"
-    assert s.lines[s.lines.len() - 1u64].kind == "meta"
+    let last = s.lines[s.lines.len() - 1u64].clone()
+    assert last.kind == "meta"
+    assert last.text == "── 1 轮 · 1 秒 · 15 词元 ──"
+}
+
+test "errors are classified with a next step" {
+    let s = empty_state()
+    apply_event(mut s, "{\"type\":\"error\",\"where\":\"request\",\"message\":\"HTTP 401: unauthorized\"}")
+    assert s.lines.len() == 2u64
+    assert s.lines[0u64].kind == "error"
+    assert s.lines[1u64].kind == "hint"
+    let e = s.lines[0u64].text.clone()
+    let h = s.lines[1u64].text.clone()
+    assert e.starts_with("凭据无效：")
+    assert h.starts_with("检查 SWEETEST_API_KEY")
 }
 
 test "session list and messages parse" {
-    let rows = parse_sessions("{\"type\":\"response\",\"id\":1,\"ok\":true,\"result\":[{\"id\":\"s-1\",\"messages\":3},{\"id\":\"s-2\",\"messages\":1}]}")
+    let rows = parse_sessions("{\"type\":\"response\",\"id\":1,\"ok\":true,\"result\":[{\"id\":\"s-1\",\"messages\":3,\"title\":\"修复解析边界\"},{\"id\":\"s-2\",\"messages\":1,\"title\":\"\"}]}")
     assert rows.len() == 2u64
     assert rows[0u64].id == "s-1"
+    assert rows[0u64].title == "修复解析边界"
     assert rows[0u64].messages == 3u64
+    assert rows[1u64].title == ""
     let lines = parse_messages("{\"type\":\"response\",\"id\":2,\"ok\":true,\"result\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":\"hello\"},{\"role\":\"assistant\",\"content\":\"hi there\"}]}")
     assert lines.len() == 3u64
     assert lines[0u64].kind == "user"
-    assert lines[0u64].text == "❯ hello"
+    assert lines[0u64].marker == "❯"
+    assert lines[0u64].text == "hello"
     assert lines[1u64].kind == "assistant"
+    assert lines[1u64].text == "hi there"
 }
 
 test "view mounts composer, sessions and transcript" {
     provide { zrowui_ui.Headless, std.sys.Host } {
         let s = empty_state()
-        s.sessions.push(SessionRow { id: "s-1", messages: 3u64 })
+        s.sessions.push(SessionRow { id: "s-1", title: "修复解析边界", messages: 3u64 })
         s.current = "s-1"
-        s.lines.push(Line { kind: "user", text: "❯ hello" })
-        s.lines.push(Line { kind: "assistant", text: "hi there" })
-        s.lines.push(Line { kind: "tool", text: "● codemode(bash echo hi)  12ms ✓" })
-        s.lines.push(Line { kind: "meta", text: "── 1 turns · 500ms · 15 tokens ──" })
+        s.lines.push(line("user", "❯", "hello"))
+        s.lines.push(line("assistant", " ", "hi there"))
+        s.lines.push(line("tool", "●", "codemode(bash echo hi)  12ms ✓"))
+        s.lines.push(line("meta", " ", "── 1 轮 · 1 秒 · 15 词元 ──"))
         let sess = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy test", 1080u32, 720u32))?
         defer sess.close()
         sess.mount(view_main(s))
@@ -48,6 +77,8 @@ test "view mounts composer, sessions and transcript" {
         assert sess.box_of_test_id("session-s-1") is .Some
         assert sess.box_of_test_id("current-session") is .Some
         assert sess.box_of_test_id("line-1") is .Some
+        assert sess.box_of_test_id("status") is .Some
+        assert sess.box_of_test_id("composer-hint") is .Some
         let msgs = sess.click_test_id("new-session")
         assert msgs.len() > 0u64
         let got_new = false
@@ -59,6 +90,19 @@ test "view mounts composer, sessions and transcript" {
         assert got_new
         std.sys.Fs.make_dir_all("/tmp/candy-test-shots")?
         sess.save_png("/tmp/candy-test-shots/view.png")?
-        let _ = s
+    }
+}
+
+test "empty state guides the next step" {
+    provide { zrowui_ui.Headless, std.sys.Host } {
+        let sess = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy empty", 1080u32, 720u32))?
+        defer sess.close()
+        sess.mount(view_main(empty_state()))
+        let _ = sess.step_frame()?
+        assert sess.box_of_test_id("empty-title") is .Some
+        assert sess.box_of_test_id("empty-hint") is .Some
+        assert sess.box_of_test_id("composer") is .Some
+        std.sys.Fs.make_dir_all("/tmp/candy-test-shots")?
+        sess.save_png("/tmp/candy-test-shots/empty.png")?
     }
 }

@@ -19,5 +19,10 @@ Package {
             source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "latest", path: "pkg/host" }
             caps: [.Clock, .Scheduler], allow_ffi: true
         }
+        Dep {
+            name: "zrowui_core_tree"
+            source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "latest", path: "pkg/core_tree" }
+            allow_ffi: true
+        }
     ]
 }

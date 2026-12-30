@@ -54,3 +54,4 @@ Sweetest 专用客户端：原生 macOS 桌面 app，zrowui（Blood）绘制，T
 - [x] 里程碑 1：sweetest `run_agent_ex_sink` 事件 sink + `serve --stdio`（ping/session.new/session.list/session.send 冒烟通过）；CLI 输出不变，`blood test` 36/36。
 - [ ] 里程碑 2：客户端骨架（下一步）。
 - [x] 里程碑 2（骨架）：zrowui 客户端 `app/main.blood` —— 侧栏会话列表/新建/打开、单画布等宽输出流（用户行/助手正文/工具行/工具输出/用量行）、底部输入框（Enter 发送、Shift+Enter 换行、Esc 停止）、Lane 工作线程持有 `sweetest serve --stdio` 子进程做阻塞读写与超时轮询；`blood check` 通过，3 项无窗口测试通过（事件解析/会话解析/视图渲染）。
+- [x] 深度打磨（oil-ui-pro，3 轮独立评审）：7/10 → 8/10 → 9/10，无阻断缺陷。会话标题、中文状态/错误归因与下一步、空状态引导与直接输入即开会话、行级 marker+content 两列（折行悬挂缩进）、三层明度分级、920 居中内容列、运行态主按钮切「停止」、用量行中文化。过程证据在 `.oil-ui/candy-polish/shots/`（本地忽略）。
