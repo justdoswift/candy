@@ -107,6 +107,18 @@ test "render polish evidence states" {
         mm.mount(view_main(m))
         let _ = mm.step_frame()?
         mm.save_png("${dir}/08-model-menu.png")?
+
+        // 09: hover over an unselected session row (glass hover) and the model chip.
+        let h = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
+        defer h.close()
+        h.mount(view_main(sample_state()))
+        let _ = h.step_frame()?
+        let _ = h.hover_test_id("session-s-cargo-flight-fix")
+        let _ = h.step_frame()?
+        h.save_png("${dir}/09-hover-row.png")?
+        let _ = h.hover_test_id("model-select")
+        let _ = h.step_frame()?
+        h.save_png("${dir}/10-hover-chip.png")?
         assert true
     }
 }
