@@ -1,0 +1,36 @@
+namespace candy
+
+pub struct Counter { pub value: i64 }
+
+@derive(Copy, Eq, Show)
+pub enum Msg { Add, Reset }
+
+/// Changes the state. A message that is not handled here is an error of the compiler.
+pub fn update(mut s: Counter, move msg: Msg) {
+    match msg {
+        .Add => s.value += 1i64
+        .Reset => s.value = 0i64
+    }
+}
+
+/// Says how the state looks. The engine compares it with the view before and changes what differs.
+pub fn view(s: Counter) -> zrowui_ui.View<Msg> {
+    let th = zrowui_ui.Theme.dark()
+    let page = zrowui_ui.Style.new().flex_grow(1.0f32).gap(20.0f32)
+        .align_items(.Center).justify_content(.Center).background_color(th.bg_canvas)
+    let number = zrowui_ui.Style.new().font_size(48.0f32).bold().color(th.text_primary)
+    zrowui_ui.col<Msg>(page, [
+        zrowui_ui.text<Msg>("${s.value}", number).with_test_id("number"),
+        zrowui_ui.row<Msg>(zrowui_ui.Style.new().gap(12.0f32), [
+            zrowui_ui.primary_button<Msg>(th, "Add", .Add).with_test_id("add"),
+            zrowui_ui.secondary_button<Msg>(th, "Reset", .Reset).with_test_id("reset"),
+        ]),
+    ])
+}
+
+pub fn main() -> u8 {
+    provide { zrowui_ui.Native, std.sys.Host } {
+        let window = zrowui_ui.AppConfig.default_with("Candy", 480u32, 320u32)
+        zrowui_ui.run<Counter, Msg>(window, Counter { value: 0i64 }, view, update).to_u8()
+    }
+}

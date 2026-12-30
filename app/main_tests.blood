@@ -1,0 +1,20 @@
+namespace candy
+
+// Presses the buttons without a window, and leaves a picture of the app in `.shots/app.png`.
+test "Add counts, Reset starts over" {
+    provide { zrowui_ui.Headless, std.sys.Host } {
+        let s = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("test", 480u32, 320u32))?
+        defer s.close()
+        let state = Counter { value: 0i64 }
+        for id in ["add", "add", "reset", "add"] {
+            s.mount(view(state))
+            let _ = s.step_frame()?
+            for m in s.click_test_id(id) { update(mut state, m) }
+        }
+        assert state.value == 1i64
+        s.mount(view(state))
+        let _ = s.step_frame()?
+        std.sys.Fs.make_dir_all(".shots")?
+        s.save_png(".shots/app.png")?
+    }
+}
