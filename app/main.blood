@@ -455,7 +455,7 @@ pub fn ignore_system(mut _s: State, move _e: zrowui_host.SystemEvent, mut _d: zr
 
 // ---------- worker thread: owns sweetest serve subprocess ----------
 
-pub fn version_text() -> str { "0.0.2" }
+pub fn version_text() -> str { "0.0.3" }
 
 /// Resolves the sweetest binary shipped inside a macOS .app bundle from the executable path.
 pub fn bundled_sweetest_path(exe: str) -> str {

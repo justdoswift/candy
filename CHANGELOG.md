@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.3
+
+- 升级内置 sweetest 到 0.0.3（上下文压缩阈值提到 200k、保留最近 16 条工具结果，单次阻塞等待提示，进度提醒可关闭，max_turns 60）。
+- 内置 sweetest 仍以 `serve --stdio` 协议作为默认运行时。
+
 ## 0.0.2
 
 - 修复应用从 Finder 启动后无法启动内置 sweetest serve 的问题（改用 Process.self_path 定位内置二进制）。

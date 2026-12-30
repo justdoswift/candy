@@ -121,7 +121,7 @@ test "empty state guides the next step" {
     }
 }
 test "bundled sweetest resolves from the app executable" {
-    assert version_text() == "0.0.2"
+    assert version_text() == "0.0.3"
     assert bundled_sweetest_path("/Applications/Candy.app/Contents/MacOS/candy") == "/Applications/Candy.app/Contents/Resources/bin/sweetest"
     assert bundled_sweetest_path("/tmp/candy") == "/tmp/sweetest"
     assert bundled_sweetest_path("candy") == "sweetest"
