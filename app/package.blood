@@ -9,5 +9,15 @@ Package {
             source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "latest", path: "pkg/zrowui_ui" }
             caps: [.Clock, .Env, .Fs, .Random, .Scheduler, .Stdio], allow_ffi: true
         }
+        Dep {
+            name: "zrowui_lane"
+            source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "latest", path: "pkg/lane" }
+            caps: [.Clock, .Scheduler], allow_ffi: true
+        }
+        Dep {
+            name: "zrowui_host"
+            source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "latest", path: "pkg/host" }
+            caps: [.Clock, .Scheduler], allow_ffi: true
+        }
     ]
 }

@@ -19,8 +19,6 @@ Workspace {
         Grant { via: ["zrowui_ui", "zrowui_gpu_metal"], allow_ffi: true },
         Grant { via: ["zrowui_ui", "zrowui_gpu_vulkan"], caps: [.Fs], allow_ffi: true },
         Grant { via: ["zrowui_ui", "zrowui_haptics"], allow_ffi: true },
-        Grant { via: ["zrowui_ui", "zrowui_host"], caps: [.Clock, .Scheduler], allow_ffi: true },
-        Grant { via: ["zrowui_ui", "zrowui_lane"], caps: [.Clock, .Scheduler], allow_ffi: true },
         Grant { via: ["zrowui_ui", "zrowui_layout", "zrowui_ext"], allow_ffi: true },
         Grant { via: ["zrowui_ui", "zrowui_layout"], allow_ffi: true },
         Grant { via: ["zrowui_ui", "zrowui_platform_macos"], caps: [.Clock, .Random, .Scheduler], allow_ffi: true },

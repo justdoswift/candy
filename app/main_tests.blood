@@ -1,20 +1,64 @@
 namespace candy
 
-// Presses the buttons without a window, and leaves a picture of the app in `.shots/app.png`.
-test "Add counts, Reset starts over" {
+test "event stream builds transcript and stats" {
+    let s = empty_state()
+    apply_event(mut s, "{\"type\":\"turn.start\",\"turn\":1,\"depth\":0}")
+    apply_event(mut s, "{\"type\":\"text.delta\",\"text\":\"Hi \"}")
+    apply_event(mut s, "{\"type\":\"text.delta\",\"text\":\"there\"}")
+    assert s.lines.len() == 1u64
+    assert s.lines[0u64].kind == "assistant"
+    assert s.lines[0u64].text == "Hi there"
+    apply_event(mut s, "{\"type\":\"tool.start\",\"turn\":1,\"id\":\"c1\",\"name\":\"codemode\",\"args\":\"{\\\"code\\\":\\\"await tools.bash({command: echo hi})\\\"}\"}")
+    assert s.lines[s.lines.len() - 1u64].kind == "tool"
+    assert s.tool_row == 1i64
+    apply_event(mut s, "{\"type\":\"tool.end\",\"turn\":1,\"id\":\"c1\",\"name\":\"codemode\",\"ok\":true,\"duration_ms\":12,\"output\":\"hi\",\"error\":\"\",\"nested\":[{\"tool\":\"bash\",\"ms\":3,\"ok\":true,\"out_len\":2,\"args\":\"echo hi\"}]}")
+    assert s.tool_row == -1i64
+    assert s.lines.len() >= 4u64
+    apply_event(mut s, "{\"type\":\"run.end\",\"turns\":1,\"elapsed_ms\":500,\"prompt_tokens\":10,\"completion_tokens\":5,\"tool_calls\":1,\"error\":\"\"}")
+    assert s.stats == "── 1 turns · 500ms · 15 tokens ──"
+    assert s.lines[s.lines.len() - 1u64].kind == "meta"
+}
+
+test "session list and messages parse" {
+    let rows = parse_sessions("{\"type\":\"response\",\"id\":1,\"ok\":true,\"result\":[{\"id\":\"s-1\",\"messages\":3},{\"id\":\"s-2\",\"messages\":1}]}")
+    assert rows.len() == 2u64
+    assert rows[0u64].id == "s-1"
+    assert rows[0u64].messages == 3u64
+    let lines = parse_messages("{\"type\":\"response\",\"id\":2,\"ok\":true,\"result\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":\"hello\"},{\"role\":\"assistant\",\"content\":\"hi there\"}]}")
+    assert lines.len() == 3u64
+    assert lines[0u64].kind == "user"
+    assert lines[0u64].text == "❯ hello"
+    assert lines[1u64].kind == "assistant"
+}
+
+test "view mounts composer, sessions and transcript" {
     provide { zrowui_ui.Headless, std.sys.Host } {
-        let s = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("test", 480u32, 320u32))?
-        defer s.close()
-        let state = Counter { value: 0i64 }
-        for id in ["add", "add", "reset", "add"] {
-            s.mount(view(state))
-            let _ = s.step_frame()?
-            for m in s.click_test_id(id) { update(mut state, m) }
+        let s = empty_state()
+        s.sessions.push(SessionRow { id: "s-1", messages: 3u64 })
+        s.current = "s-1"
+        s.lines.push(Line { kind: "user", text: "❯ hello" })
+        s.lines.push(Line { kind: "assistant", text: "hi there" })
+        s.lines.push(Line { kind: "tool", text: "● codemode(bash echo hi)  12ms ✓" })
+        s.lines.push(Line { kind: "meta", text: "── 1 turns · 500ms · 15 tokens ──" })
+        let sess = zrowui_ui.AppSession.new<Msg>(zrowui_ui.AppConfig.default_with("Candy test", 1080u32, 720u32))?
+        defer sess.close()
+        sess.mount(view_main(s))
+        let _ = sess.step_frame()?
+        assert sess.box_of_test_id("composer") is .Some
+        assert sess.box_of_test_id("session-s-1") is .Some
+        assert sess.box_of_test_id("current-session") is .Some
+        assert sess.box_of_test_id("line-1") is .Some
+        let msgs = sess.click_test_id("new-session")
+        assert msgs.len() > 0u64
+        let got_new = false
+        let first = msgs[0u64].clone()
+        match move first {
+            .NewSession => got_new = true,
+            _ => ()
         }
-        assert state.value == 1i64
-        s.mount(view(state))
-        let _ = s.step_frame()?
-        std.sys.Fs.make_dir_all(".shots")?
-        s.save_png(".shots/app.png")?
+        assert got_new
+        std.sys.Fs.make_dir_all("/tmp/candy-test-shots")?
+        sess.save_png("/tmp/candy-test-shots/view.png")?
+        let _ = s
     }
 }

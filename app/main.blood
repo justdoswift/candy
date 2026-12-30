@@ -1,36 +1,590 @@
 namespace candy
 
-pub struct Counter { pub value: i64 }
+// ---------- model ----------
 
-@derive(Copy, Eq, Show)
-pub enum Msg { Add, Reset }
+pub struct Line { pub kind: str, pub text: str }
+pub struct SessionRow { pub id: str, pub messages: u64 }
 
-/// Changes the state. A message that is not handled here is an error of the compiler.
-pub fn update(mut s: Counter, move msg: Msg) {
-    match msg {
-        .Add => s.value += 1i64
-        .Reset => s.value = 0i64
+pub enum Job { List, New, Load(str), Send(str, str, u64), Stop }
+
+pub enum Msg {
+    Input,
+    Send,
+    Stop,
+    NewSession,
+    Open(str),
+    Line(str),
+    Stopped,
+    WorkErr(str),
+}
+
+pub struct State {
+    pub sessions: Vec<SessionRow>,
+    pub current: str,
+    pub lines: Vec<Line>,
+    pub input: str,
+    pub running: bool,
+    pub status: str,
+    pub pending: str,
+    pub tool_row: i64,
+    pub stats: str,
+}
+
+pub fn empty_state() -> State {
+    State {
+        sessions: [], current: "", lines: [], input: "", running: false, status: "ready",
+        pending: "", tool_row: -1i64, stats: "",
     }
 }
 
-/// Says how the state looks. The engine compares it with the view before and changes what differs.
-pub fn view(s: Counter) -> zrowui_ui.View<Msg> {
+// ---------- json helpers ----------
+
+fn json_escape(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(34u8)
+    for i in 0u64..s.len() {
+        let c = s.byte(i)
+        if c == 34u8 { b.push_str("\\\"") }
+        else if c == 92u8 { b.push_str("\\\\") }
+        else if c == 10u8 { b.push_str("\\n") }
+        else if c == 13u8 { b.push_str("\\r") }
+        else if c == 9u8 { b.push_str("\\t") }
+        else if c < 32u8 { b.push_str(" ") }
+        else { b.push_byte(c) }
+    }
+    b.push_byte(34u8)
+    b.to_str() ?? "\"\""
+}
+
+fn j_str(line: str, key: str) -> str {
+    let b = std.bytes.of_str(line.clone())
+    let c = std.json.Cursor.new(b)
+    try { c.opt_str(key.clone())? ?? "" } catch { _ => "" }
+}
+
+fn j_u64(line: str, key: str) -> u64 {
+    let b = std.bytes.of_str(line.clone())
+    let c = std.json.Cursor.new(b)
+    try { c.opt_u64(key.clone())? ?? 0u64 } catch { _ => 0u64 }
+}
+
+fn j_bool(line: str, key: str, fb: bool) -> bool {
+    let b = std.bytes.of_str(line.clone())
+    let c = std.json.Cursor.new(b)
+    try { c.opt_bool(key.clone())? ?? fb } catch { _ => fb }
+}
+
+fn parse_sessions(line: str) -> Vec<SessionRow> {
+    let out: Vec<SessionRow> = []
+    let b = std.bytes.of_str(line.clone())
+    let c = std.json.Cursor.new(b)
+    try {
+        if c.opt_field("result")? is .Some(res) {
+            let it = res
+            while it.next_elem()? is .Some(el) {
+                let sid = try { el.str_or("id", "")? } catch { _ => "" }
+                let n = try { el.u64_or("messages", 0u64)? } catch { _ => 0u64 }
+                if sid.len() > 0u64 { out.push(SessionRow { id: sid, messages: n }) }
+            }
+        }
+    } catch { _ => () }
+    out
+}
+
+fn parse_messages(line: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let b = std.bytes.of_str(line.clone())
+    let c = std.json.Cursor.new(b)
+    try {
+        if c.opt_field("result")? is .Some(res) {
+            let it = res
+            while it.next_elem()? is .Some(m) {
+                let role = try { m.str_or("role", "")? } catch { _ => "" }
+                let content = try { m.str_or("content", "")? } catch { _ => "" }
+                if role == "user" && content.len() > 0u64 {
+                    out.push(Line { kind: "user", text: "❯ ${content}" })
+                } else if role == "assistant" && content.len() > 0u64 {
+                    out.push(Line { kind: "assistant", text: content.clone() })
+                    out.push(Line { kind: "gap", text: "" })
+                }
+            }
+        }
+    } catch { _ => () }
+    out
+}
+
+fn nested_lines(line: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let b = std.bytes.of_str(line.clone())
+    let c = std.json.Cursor.new(b)
+    try {
+        if c.opt_field("nested")? is .Some(arr) {
+            let it = arr
+            while it.next_elem()? is .Some(el) {
+                let tool = try { el.str_or("tool", "")? } catch { _ => "" }
+                let ms = try { el.u64_or("ms", 0u64)? } catch { _ => 0u64 }
+                let args = try { el.str_or("args", "")? } catch { _ => "" }
+                let ok = try { el.bool_or("ok", true)? } catch { _ => true }
+                let mark = if ok { "✓" } else { "✗" }
+                let pv = clip_preview(args.clone(), 60u64)
+                out.push(Line { kind: "tool", text: "  ↳ ${tool}(${pv})  ${std.text.show(ms)}ms ${mark}" })
+            }
+        }
+    } catch { _ => () }
+    out
+}
+
+// ---------- text helpers ----------
+
+fn first_line(s: str) -> str {
+    let i = 0u64
+    while i < s.len() {
+        if s.byte(i) == 10u8 { return s[0u64..i].clone() }
+        i += 1u64
+    }
+    s.clone()
+}
+
+fn clip_preview(s: str, max: u64) -> str {
+    let one = first_line(s.clone())
+    if one.len() <= max { return one }
+    let cut = one.floor_char_boundary(max)
+    let a = one[0u64..cut].clone()
+    "${a}…"
+}
+
+fn push_output(mut s: State, out: str) {
+    let max_lines = 12u64
+    let shown = 0u64
+    let rest = out.clone()
+    while rest.len() > 0u64 && shown < max_lines {
+        let one = first_line(rest.clone())
+        s.lines.push(Line { kind: "output", text: "  ${one}" })
+        if one.len() >= rest.len() { return }
+        rest = rest[one.len() + 1u64..rest.len()].clone()
+        shown += 1u64
+    }
+    if rest.len() > 0u64 { s.lines.push(Line { kind: "output", text: "  … 输出较长，已截断" }) }
+}
+
+// ---------- events -> state ----------
+
+pub fn apply_event(mut s: State, line: str) {
+    let ty = j_str(line.clone(), "type")
+    if ty == "text.delta" {
+        let txt = j_str(line.clone(), "text")
+        let n = s.lines.len()
+        if n > 0u64 && s.lines[n - 1u64].kind == "assistant" {
+            s.lines[n - 1u64].text = "${s.lines[n - 1u64].text}${txt}"
+        } else {
+            s.lines.push(Line { kind: "assistant", text: txt })
+        }
+    } else if ty == "tool.start" {
+        let name = j_str(line.clone(), "name")
+        let args = j_str(line.clone(), "args")
+        let pv = clip_preview(args.clone(), 80u64)
+        s.lines.push(Line { kind: "tool", text: "● ${name}(${pv})" })
+        s.tool_row = s.lines.len().to_i64() - 1i64
+    } else if ty == "tool.end" {
+        let ok = j_bool(line.clone(), "ok", true)
+        let ms = j_u64(line.clone(), "duration_ms")
+        let mark = if ok { "✓" } else { "✗" }
+        if s.tool_row >= 0i64 {
+            let idx = s.tool_row.to_u64()
+            if idx < s.lines.len() {
+                s.lines[idx].text = "${s.lines[idx].text}  ${std.text.show(ms)}ms ${mark}"
+            }
+        }
+        s.tool_row = -1i64
+        for n in nested_lines(line.clone()) { s.lines.push(n.clone()) }
+        let err = j_str(line.clone(), "error")
+        if err.len() > 0u64 { s.lines.push(Line { kind: "error", text: "  ! ${err}" }) }
+        let out = j_str(line.clone(), "output")
+        if out.len() > 0u64 { push_output(mut s, out) }
+    } else if ty == "error" {
+        let msg = j_str(line.clone(), "message")
+        s.lines.push(Line { kind: "error", text: "! ${msg}" })
+    } else if ty == "run.end" {
+        let turns = j_u64(line.clone(), "turns")
+        let ms = j_u64(line.clone(), "elapsed_ms")
+        let pt = j_u64(line.clone(), "prompt_tokens")
+        let ct = j_u64(line.clone(), "completion_tokens")
+        let total = pt + ct
+        s.stats = "── ${std.text.show(turns)} turns · ${std.text.show(ms)}ms · ${std.text.show(total)} tokens ──"
+        s.lines.push(Line { kind: "meta", text: s.stats.clone() })
+    } else if ty == "turn.start" {
+        s.status = "running…"
+    }
+}
+
+// ---------- update ----------
+
+pub fn update(mut s: State, move m: Msg, move ev: zrowui_ui.UiEvent, mut _desk: zrowui_host.Desk, jobs: zrowui_lane.LaneDesk<Job, Msg>) {
+    match move m {
+        .Input => s.input = ev.value.clone(),
+        .NewSession => {
+            s.pending = "new"
+            let _ = jobs.send(.New)
+        }
+        .Open(id) => {
+            if !s.running {
+                s.current = id.clone()
+                s.lines = []
+                s.stats = ""
+                s.pending = "load"
+                let _ = jobs.send(.Load(id))
+            }
+        }
+        .Send => {
+            if !s.running {
+                let typed = if ev.value.len() > 0u64 { ev.value.clone() } else { s.input.clone() }
+                s.input = ""
+                let prompt = std.text.trim(typed.clone())
+                if prompt.len() > 0u64 && s.current.len() > 0u64 {
+                    s.lines.push(Line { kind: "user", text: "❯ ${prompt.clone()}" })
+                    s.lines.push(Line { kind: "assistant", text: "" })
+                    s.running = true
+                    s.status = "running…"
+                    s.tool_row = -1i64
+                    s.pending = "send"
+                    let _ = jobs.send(.Send(s.current.clone(), prompt, 12u64))
+                }
+            }
+        }
+        .Stop => {
+            if s.running {
+                s.status = "stopping…"
+                let _ = jobs.send(.Stop)
+            }
+        }
+        .Stopped => {
+            s.running = false
+            s.status = "stopped"
+            s.pending = "list"
+            let _ = jobs.send(.List)
+            s.lines.push(Line { kind: "meta", text: "■ stopped" })
+        }
+        .WorkErr(why) => {
+            s.running = false
+            s.status = "error"
+            s.pending = ""
+            s.lines.push(Line { kind: "error", text: "! ${why}" })
+        }
+        .Line(line) => {
+            let ty = j_str(line.clone(), "type")
+            if ty == "response" {
+                let ok = j_bool(line.clone(), "ok", false)
+                let p = s.pending.clone()
+                s.pending = ""
+                if p == "list" {
+                    if ok { s.sessions = parse_sessions(line.clone()) }
+                } else if p == "new" {
+                    if ok {
+                        let sid = j_str(line.clone(), "result")
+                        if sid.len() > 0u64 { s.current = sid; s.lines = []; s.stats = "" }
+                    }
+                    s.pending = "list"
+                    let _ = jobs.send(.List)
+                } else if p == "load" {
+                    if ok { s.lines = parse_messages(line.clone()); s.stats = "" }
+                } else if p == "send" {
+                    s.running = false
+                    s.status = if ok { "ready" } else { "error" }
+                    if !ok {
+                        let why = j_str(line.clone(), "error")
+                        s.lines.push(Line { kind: "error", text: "! ${why}" })
+                    }
+                    s.pending = "list"
+                    let _ = jobs.send(.List)
+                }
+            } else {
+                apply_event(mut s, line)
+            }
+        }
+    }
+}
+
+pub fn ignore_system(mut _s: State, move _e: zrowui_host.SystemEvent, mut _d: zrowui_host.Desk, _jobs: zrowui_lane.LaneDesk<Job, Msg>) {
+}
+
+// ---------- worker thread: owns sweetest serve subprocess ----------
+
+fn sweetest_bin() -> str needs { std.sys.Env } {
+    let bin = "sweetest".clone()
+    if std.sys.Env.var("SWEETEST_BIN") is .Some(b) { if b.len() > 0u64 { bin = b.clone() } }
+    bin
+}
+
+fn spawn_serve(bin: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
+    let cmd = std.sys.command(bin)
+    std.sys.arg(mut cmd, "serve")
+    std.sys.arg(mut cmd, "--stdio")
+    let opts = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: false, detached: false }
+    try { .Some(std.sys.spawn_io(cmd, opts)?) } catch { _ => .None }
+}
+
+fn blocking_call(bin: str, req: str) -> str needs { std.sys.Process } {
+    let child = spawn_serve(bin.clone())
+    match child {
+        .None => "{}".clone(),
+        .Some(c) => {
+            let wrote = try { c.write_all(std.bytes.of_str("${req}\n").view_of())?; true } catch { _ => false }
+            if !wrote { c.abort(); return "{}".clone() }
+            let acc = std.bytes.Bytes.new()
+            let resp = ""
+            let done = false
+            let tries = 0u64
+            while !done && tries < 300u64 {
+                tries += 1u64
+                let into = std.bytes.Bytes.new()
+                let n = try { c.read_stdout_within(mut into, 100_000_000u64)? } catch { _ => 0u64 }
+                if n > 0u64 { acc.push_bytes(into.view_of()) }
+                let more = true
+                while more {
+                    let alen = acc.len()
+                    let nl = alen
+                    let i = 0u64
+                    while i < alen { if acc.byte(i) == 10u8 { nl = i; i = alen } else { i += 1u64 } }
+                    if nl >= alen { more = false } else {
+                        let line = acc.to_str_range(0u64, nl) ?? ""
+                        let rest = std.bytes.Bytes.new()
+                        if nl + 1u64 < alen { rest.push_bytes(acc.view_range(nl + 1u64, alen)) }
+                        let _ = std.mem.replace(mut acc, rest)
+                        if line.starts_with("{\"type\":\"response\"") { resp = line.clone(); done = true; more = false }
+                    }
+                }
+                if n == 0u64 && !done {
+                    let st = try { c.try_wait()? } catch { _ => .None }
+                    match st { .Some(_) => done = true, .None => () }
+                }
+            }
+            c.abort()
+            resp
+        }
+    }
+}
+
+fn initial_state() -> State needs { std.sys.Process, std.sys.Env } {
+    let st = empty_state()
+    let bin = sweetest_bin()
+    let r1 = blocking_call(bin.clone(), "{\"id\":1,\"method\":\"session.list\"}")
+    st.sessions = parse_sessions(r1.clone())
+    if st.sessions.len() > 0u64 {
+        let first = st.sessions[0u64].id.clone()
+        st.current = first.clone()
+        let r2 = blocking_call(bin.clone(), "{\"id\":2,\"method\":\"session.load\",\"session\":${json_escape(first)}}")
+        st.lines = parse_messages(r2.clone())
+    } else {
+        let r3 = blocking_call(bin.clone(), "{\"id\":3,\"method\":\"session.new\"}")
+        let sid = j_str(r3.clone(), "result")
+        if sid.len() > 0u64 { st.current = sid }
+        let r4 = blocking_call(bin.clone(), "{\"id\":4,\"method\":\"session.list\"}")
+        st.sessions = parse_sessions(r4.clone())
+    }
+    st.status = "ready".clone()
+    st
+}
+
+fn beside(port: std.sync.Channel<zrowui_lane.LaneWorker<Job, Msg>>, bin: str) needs { std.sys.Process, std.sys.Clock, zrowui_lane.LoopWake } {
+    let .Some(l) = zrowui_lane.LaneWorker.at(port) else { return }
+    let next_id = 1u64
+    let running = true
+    while running {
+        let got = l.next()
+        match got {
+            .None => running = false,
+            .Some(job) => {
+                let rid = next_id
+                next_id += 1u64
+                let is_send = false
+                let req = match move job {
+                    .List => "{\"id\":${std.text.show(rid)},\"method\":\"session.list\"}",
+                    .New => "{\"id\":${std.text.show(rid)},\"method\":\"session.new\"}",
+                    .Load(sid) => "{\"id\":${std.text.show(rid)},\"method\":\"session.load\",\"session\":${json_escape(sid)}}",
+                    .Send(sid, prompt, mt) => {
+                        is_send = true
+                        "{\"id\":${std.text.show(rid)},\"method\":\"session.send\",\"session\":${json_escape(sid)},\"prompt\":${json_escape(prompt)},\"max_turns\":${std.text.show(mt)}}"
+                    }
+                    .Stop => "",
+                }
+                if req.len() > 0u64 {
+                    let child = spawn_serve(bin.clone())
+                    match child {
+                        .None => l.answer(Msg.WorkErr("cannot start sweetest serve (set SWEETEST_BIN)")),
+                        .Some(c) => {
+                            let wrote = try { c.write_all(std.bytes.of_str("${req}\n").view_of())?; true } catch { _ => false }
+                            if !wrote {
+                                c.abort()
+                                l.answer(Msg.WorkErr("write to sweetest failed"))
+                            } else {
+                                let acc = std.bytes.Bytes.new()
+                                let done = false
+                                let aborted = false
+                                while !done {
+                                    if is_send {
+                                        let ask = l.try_next()
+                                        match ask {
+                                            .Some(a) => if a is .Stop { aborted = true; done = true },
+                                            .None => (),
+                                        }
+                                    }
+                                    if !done {
+                                        let into = std.bytes.Bytes.new()
+                                        let n = try { c.read_stdout_within(mut into, 20_000_000u64)? } catch { _ => 0u64 }
+                                        if n > 0u64 { acc.push_bytes(into.view_of()) }
+                                        let more = true
+                                        while more {
+                                            let alen = acc.len()
+                                            let nl = alen
+                                            let i = 0u64
+                                            while i < alen { if acc.byte(i) == 10u8 { nl = i; i = alen } else { i += 1u64 } }
+                                            if nl >= alen { more = false } else {
+                                                let line = acc.to_str_range(0u64, nl) ?? ""
+                                                let rest = std.bytes.Bytes.new()
+                                                if nl + 1u64 < alen { rest.push_bytes(acc.view_range(nl + 1u64, alen)) }
+                                                let _ = std.mem.replace(mut acc, rest)
+                                                if line.len() > 0u64 {
+                                                    if j_str(line.clone(), "type") != "ready" {
+                                                        l.answer(Msg.Line(line.clone()))
+                                                        if line.starts_with("{\"type\":\"response\"") { done = true; more = false }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if n == 0u64 && !done {
+                                            let st = try { c.try_wait()? } catch { _ => .None }
+                                            match st {
+                                                .Some(_) => { done = true; l.answer(Msg.WorkErr("sweetest exited")) },
+                                                .None => (),
+                                            }
+                                        }
+                                    }
+                                }
+                                if aborted { l.answer(Msg.Stopped) }
+                                c.abort()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    l.close()
+}
+
+// ---------- view ----------
+
+fn line_style(th: zrowui_ui.Theme, kind: str) -> zrowui_ui.Style {
+    if kind == "user" {
+        zrowui_ui.Style.new().mono().font_size(13.0f32).color(th.text_primary).bold()
+    } else if kind == "assistant" {
+        zrowui_ui.Style.new().mono().font_size(13.0f32).color(th.text_primary)
+    } else if kind == "tool" {
+        zrowui_ui.Style.new().mono().font_size(13.0f32).color(th.primary)
+    } else if kind == "output" {
+        zrowui_ui.Style.new().mono().font_size(12.0f32).color(th.text_muted)
+    } else if kind == "error" {
+        zrowui_ui.Style.new().mono().font_size(13.0f32).color(th.danger)
+    } else {
+        zrowui_ui.Style.new().mono().font_size(12.0f32).color(th.text_muted)
+    }
+}
+
+pub fn view(s: State, _screen: zrowui_host.Screen) -> zrowui_ui.View<Msg> { view_main(s) }
+
+pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
     let th = zrowui_ui.Theme.dark()
-    let page = zrowui_ui.Style.new().flex_grow(1.0f32).gap(20.0f32)
-        .align_items(.Center).justify_content(.Center).background_color(th.bg_canvas)
-    let number = zrowui_ui.Style.new().font_size(48.0f32).bold().color(th.text_primary)
-    zrowui_ui.col<Msg>(page, [
-        zrowui_ui.text<Msg>("${s.value}", number).with_test_id("number"),
-        zrowui_ui.row<Msg>(zrowui_ui.Style.new().gap(12.0f32), [
-            zrowui_ui.primary_button<Msg>(th, "Add", .Add).with_test_id("add"),
-            zrowui_ui.secondary_button<Msg>(th, "Reset", .Reset).with_test_id("reset"),
-        ]),
-    ])
+    let side_rows: Vec<zrowui_ui.View<Msg>> = []
+    side_rows.push(zrowui_ui.text<Msg>("CANDY", zrowui_ui.Style.new().mono().font_size(13.0f32).bold().color(th.text_primary)))
+    side_rows.push(zrowui_ui.secondary_button<Msg>(th, "＋ 新会话", .NewSession).with_test_id("new-session"))
+    for i in 0u64..s.sessions.len() {
+        let row = s.sessions[i].clone()
+        let mark = if row.id == s.current { "▸ " } else { "  " }
+        let look = if row.id == s.current {
+            zrowui_ui.Style.new().padding_xy(8.0f32, 4.0f32).border_radius(th.radius_sm).color(th.text_primary).background_color(th.bg_elevated)
+        } else {
+            zrowui_ui.Style.new().padding_xy(8.0f32, 4.0f32).border_radius(th.radius_sm).color(th.text_secondary)
+        }
+        side_rows.push(
+            zrowui_ui.text<Msg>("${mark}${row.id}  ${std.text.show(row.messages)}", look)
+                .with_test_id("session-${row.id}")
+                .on_click(.Open(row.id.clone())),
+        )
+    }
+    let side = zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new().flex_col().width(220.0f32).padding(12.0f32).gap(8.0f32).background_color(th.bg_surface),
+        move side_rows,
+    )
+    let rows: Vec<zrowui_ui.View<Msg>> = []
+    for i in 0u64..s.lines.len() {
+        let ln = s.lines[i].clone()
+        let shown = if ln.text.len() == 0u64 { " ".clone() } else { ln.text.clone() }
+        rows.push(
+            zrowui_ui.text<Msg>(shown, line_style(th, ln.kind.clone()))
+                .with_key("line-${i}")
+                .with_test_id("line-${i}"),
+        )
+    }
+    let area_style = zrowui_ui.Style.new().flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32).padding_xy(16.0f32, 8.0f32).gap(2.0f32)
+    let area = zrowui_ui.scroll_area<Msg>(area_style, move rows).with_id("log").follow_end()
+    let title = if s.current.len() == 0u64 { "(no session)".clone() } else { s.current.clone() }
+    let status = if s.status.len() == 0u64 { "ready".clone() } else { s.status.clone() }
+    let header = zrowui_ui.row<Msg>(
+        zrowui_ui.Style.new().flex_row().padding_xy(16.0f32, 10.0f32).gap(12.0f32).align_items(.Center),
+        [
+            zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(13.0f32).bold().color(th.text_primary)).with_test_id("current-session"),
+            zrowui_ui.spacer<Msg>(1.0f32),
+            zrowui_ui.text<Msg>(status, zrowui_ui.Style.new().mono().font_size(12.0f32).color(th.text_muted)).with_test_id("status"),
+        ],
+    )
+    let field_style = zrowui_ui.Style.new()
+        .flex_grow(1.0f32).min_height(36.0f32)
+        .padding_xy(10.0f32, 8.0f32)
+        .background_color(th.bg_input).border_color(th.border).border_radius(th.radius_sm)
+        .color(th.text_primary).font_size(13.0f32).mono()
+    let field = zrowui_ui.text_field<Msg>("composer", s.input.clone(), "给 sweetest 发消息…（Enter 发送 · Shift+Enter 换行 · Esc 停止）", field_style)
+        .on_change(.Input)
+        .on_submit(.Send)
+        .multiline(140.0f32, .Submits)
+        .autofocus()
+    let composer = zrowui_ui.row<Msg>(
+        zrowui_ui.Style.new().flex_row().padding(12.0f32).gap(8.0f32).align_items(.Center),
+        [
+            field,
+            zrowui_ui.primary_button<Msg>(th, "发送", .Send).with_test_id("send"),
+        ],
+    )
+    let main_col = zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32).background_color(th.bg_canvas),
+        [header, area, composer],
+    )
+    zrowui_ui.row<Msg>(
+        zrowui_ui.Style.new().flex_row().flex_grow(1.0f32).background_color(th.bg_canvas),
+        [side, main_col],
+    )
+    .on_key("Esc", .Stop)
+    .on_key("Meta+N", .NewSession)
 }
 
 pub fn main() -> u8 {
-    provide { zrowui_ui.Native, std.sys.Host } {
-        let window = zrowui_ui.AppConfig.default_with("Candy", 480u32, 320u32)
-        zrowui_ui.run<Counter, Msg>(window, Counter { value: 0i64 }, view, update).to_u8()
+    provide {
+        zrowui_ui.Native,
+        zrowui_host.HostWakeC,
+        zrowui_host.HostWake,
+        std.sys.Host,
+        std.tasks.PoolTasks,
+    } {
+        let start = initial_state()
+        let bin = sweetest_bin()
+        let window = zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32)
+        let jobs: zrowui_lane.Lane<Job, Msg> = zrowui_lane.Lane.new()
+        let port = jobs.port
+        scope {
+            let worker = fork { beside(port, bin.clone()) }
+            let _ = zrowui_ui.run_app_jobs<State, Msg, Job>(window, start, view, update, ignore_system, jobs)
+            worker.join_ok()
+        }
+        jobs.close()
+        0u8
     }
 }

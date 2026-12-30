@@ -53,3 +53,4 @@ Sweetest 专用客户端：原生 macOS 桌面 app，zrowui（Blood）绘制，T
 - [x] 里程碑 0：zrowui 0.3.0 探针可编译、离屏渲染出 `.shots/app.png`，测试 1/1 通过。
 - [x] 里程碑 1：sweetest `run_agent_ex_sink` 事件 sink + `serve --stdio`（ping/session.new/session.list/session.send 冒烟通过）；CLI 输出不变，`blood test` 36/36。
 - [ ] 里程碑 2：客户端骨架（下一步）。
+- [x] 里程碑 2（骨架）：zrowui 客户端 `app/main.blood` —— 侧栏会话列表/新建/打开、单画布等宽输出流（用户行/助手正文/工具行/工具输出/用量行）、底部输入框（Enter 发送、Shift+Enter 换行、Esc 停止）、Lane 工作线程持有 `sweetest serve --stdio` 子进程做阻塞读写与超时轮询；`blood check` 通过，3 项无窗口测试通过（事件解析/会话解析/视图渲染）。
