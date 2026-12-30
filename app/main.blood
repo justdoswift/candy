@@ -396,10 +396,34 @@ pub fn ignore_system(mut _s: State, move _e: zrowui_host.SystemEvent, mut _d: zr
 
 // ---------- worker thread: owns sweetest serve subprocess ----------
 
-fn sweetest_bin() -> str needs { std.sys.Env } {
-    let bin = "sweetest".clone()
-    if std.sys.Env.var("SWEETEST_BIN") is .Some(b) { if b.len() > 0u64 { bin = b.clone() } }
-    bin
+pub fn version_text() -> str { "0.0.1" }
+
+/// Resolves the sweetest binary shipped inside a macOS .app bundle from the executable path.
+pub fn bundled_sweetest_path(exe: str) -> str {
+    if exe.len() == 0u64 { return "sweetest".clone() }
+    let slash = exe.len()
+    let i = exe.len()
+    while i > 0u64 {
+        let idx = i - 1u64
+        if exe.byte(idx) == 47u8 { slash = idx; i = 0u64 } else { i = idx }
+    }
+    if slash >= exe.len() { return "sweetest".clone() }
+    let dir = exe[0u64..slash].clone()
+    if dir.ends_with("/Contents/MacOS") {
+        let contents = dir[0u64..dir.len() - 6u64].clone()
+        return "${contents}/Resources/bin/sweetest"
+    }
+    "${dir}/sweetest"
+}
+
+fn sweetest_bin() -> str needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("SWEETEST_BIN") is .Some(b) { if b.len() > 0u64 { return b.clone() } }
+    if std.sys.Env.arg(0u64) is .Some(exe) {
+        let p = bundled_sweetest_path(exe.clone())
+        let found = try { std.sys.Fs.exists(p.clone())? } catch { _ => false }
+        if p.len() > 0u64 && found { return p }
+    }
+    "sweetest".clone()
 }
 
 fn spawn_serve(bin: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
@@ -451,7 +475,7 @@ fn blocking_call(bin: str, req: str) -> str needs { std.sys.Process } {
     }
 }
 
-fn initial_state() -> State needs { std.sys.Process, std.sys.Env } {
+fn initial_state() -> State needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     let st = empty_state()
     let bin = sweetest_bin()
     let r1 = blocking_call(bin.clone(), "{\"id\":1,\"method\":\"session.list\"}")
@@ -658,7 +682,7 @@ pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
     // --- sidebar ---
     let side_rows: Vec<zrowui_ui.View<Msg>> = []
     side_rows.push(zrowui_ui.text<Msg>("CANDY", zrowui_ui.Style.new().mono().font_size(13.0f32).bold().color(th.text_primary)))
-    side_rows.push(zrowui_ui.text<Msg>("sweetest 客户端", zrowui_ui.Style.new().mono().font_size(10.5f32).color(th.text_muted)))
+    side_rows.push(zrowui_ui.text<Msg>("sweetest 客户端 · v${version_text()}", zrowui_ui.Style.new().mono().font_size(10.5f32).color(th.text_muted)))
     side_rows.push(zrowui_ui.secondary_button<Msg>(th, "＋ 新会话", .NewSession).with_test_id("new-session"))
     if s.sessions.len() == 0u64 {
         side_rows.push(zrowui_ui.text<Msg>("还没有会话", zrowui_ui.Style.new().mono().font_size(11.0f32).color(th.text_muted)))

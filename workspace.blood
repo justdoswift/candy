@@ -6,7 +6,6 @@ Workspace {
         Grant { via: ["zrowui_ui", "zrowui_core_ax"], allow_ffi: true },
         Grant { via: ["zrowui_ui", "zrowui_core_input"], allow_ffi: true },
         Grant { via: ["zrowui_ui", "zrowui_core_text_doc"], allow_ffi: true },
-        Grant { via: ["zrowui_ui", "zrowui_core_tree"], allow_ffi: true },
         Grant { via: ["zrowui_ui", "zrowui_core_wire"], allow_ffi: true },
         Grant { via: ["zrowui_ui", "zrowui_engine", "zrowui_chrome"], allow_ffi: true },
         Grant { via: ["zrowui_ui", "zrowui_engine", "zrowui_inspect"], caps: [.Fs], allow_ffi: true },

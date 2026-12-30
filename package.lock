@@ -126,6 +126,7 @@ Lock {
       name: "zrowui_core_tree"
       url: "https://github.com/StringNick/zrowui.git"
       version: "0.3.0"
+      ref: "refs/tags/latest"
       commit: "662bee5e2685c7cfd043ecad476d1b82e45e03fe"
       hash: "blake3:5935f2a64e11c036a349592492065a4dfbeb313564c4bfb966da0013995cad5c"
       path: "pkg/core_tree"

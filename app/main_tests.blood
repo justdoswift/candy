@@ -106,3 +106,9 @@ test "empty state guides the next step" {
         sess.save_png("/tmp/candy-test-shots/empty.png")?
     }
 }
+test "bundled sweetest resolves from the app executable" {
+    assert version_text() == "0.0.1"
+    assert bundled_sweetest_path("/Applications/Candy.app/Contents/MacOS/candy") == "/Applications/Candy.app/Contents/Resources/bin/sweetest"
+    assert bundled_sweetest_path("/tmp/candy") == "/tmp/sweetest"
+    assert bundled_sweetest_path("candy") == "sweetest"
+}
