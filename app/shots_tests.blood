@@ -13,7 +13,7 @@ fn sample_state() -> State {
     s.models.push(ModelRow { id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000u64 })
     s.ctx_tokens = 4450u64
     s.ctx_window = 1000000u64
-    s.speed_tps = 42u64
+    s.speed_tps = 423u64
     s.lines.push(line("user", "❯", "修复 src/parser.rs 里 panic 的边界，并跑一遍测试"))
     s.lines.push(line("assistant", " ", "我先看一下报错和相关的解析代码。"))
     s.lines.push(line("tool", "●", "codemode(cargo test parser 2>&1 | tail -40)  412ms ✓"))

@@ -32,6 +32,13 @@ test "event stream builds transcript and stats" {
     assert last.text == "── 1 轮 · 1 秒 · 15 词元 ──"
 }
 
+test "turn.end updates context and speed" {
+    let s = empty_state()
+    apply_event(mut s, "{\"type\":\"turn.end\",\"turn\":1,\"depth\":0,\"prompt_tokens\":7300,\"completion_tokens\":91,\"duration_ms\":1500,\"ttft_ms\":300}")
+    assert s.ctx_tokens == 7391u64
+    assert s.speed_tps == 606u64
+}
+
 test "errors are classified with a next step" {
     let s = empty_state()
     apply_event(mut s, "{\"type\":\"error\",\"where\":\"request\",\"message\":\"HTTP 401: unauthorized\"}")
@@ -70,7 +77,7 @@ test "view mounts composer, sessions and transcript" {
         s.models.push(ModelRow { id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000u64 })
         s.ctx_tokens = 4450u64
         s.ctx_window = 1000000u64
-        s.speed_tps = 42u64
+        s.speed_tps = 423u64
         s.lines.push(line("user", "❯", "hello"))
         s.lines.push(line("assistant", " ", "hi there"))
         s.lines.push(line("tool", "●", "codemode(bash echo hi)  12ms ✓"))
@@ -114,7 +121,7 @@ test "empty state guides the next step" {
     }
 }
 test "bundled sweetest resolves from the app executable" {
-    assert version_text() == "0.0.1"
+    assert version_text() == "0.0.2"
     assert bundled_sweetest_path("/Applications/Candy.app/Contents/MacOS/candy") == "/Applications/Candy.app/Contents/Resources/bin/sweetest"
     assert bundled_sweetest_path("/tmp/candy") == "/tmp/sweetest"
     assert bundled_sweetest_path("candy") == "sweetest"

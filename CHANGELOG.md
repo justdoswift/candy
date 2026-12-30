@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.2
+
+- 修复应用从 Finder 启动后无法启动内置 sweetest serve 的问题（改用 Process.self_path 定位内置二进制）。
+- 升级内置 sweetest 到 0.0.2（交互式 REPL 等）。
+- 右侧面板改为 fx 风格：header 只保留标题与 git 仓库，内容区占满，底部单输入框加左下模型选择、右下上下文与速度。
+- 修复普通文本回复时 turn.end 未发出导致上下文与速度不更新的问题。
+
 ## 0.0.1
 
 - 首个版本：Candy 桌面客户端（Blood + zrowui），随应用内置 sweetest 0.0.1 agent，开箱即可对话。

@@ -315,7 +315,7 @@ pub fn apply_event(mut s: State, json: str) {
         let ct = j_u64(json.clone(), "completion_tokens")
         let dms = j_u64(json.clone(), "duration_ms")
         if pt > 0u64 { s.ctx_tokens = pt + ct }
-        if dms > 0u64 && ct > 0u64 { s.speed_tps = ct * 1000u64 / dms }
+        if dms > 0u64 && ct > 0u64 { s.speed_tps = ct * 10000u64 / dms }
     } else if ty == "error" {
         push_error(mut s, j_str(json.clone(), "message"))
     } else if ty == "run.end" {
@@ -454,7 +454,7 @@ pub fn ignore_system(mut _s: State, move _e: zrowui_host.SystemEvent, mut _d: zr
 
 // ---------- worker thread: owns sweetest serve subprocess ----------
 
-pub fn version_text() -> str { "0.0.1" }
+pub fn version_text() -> str { "0.0.2" }
 
 /// Resolves the sweetest binary shipped inside a macOS .app bundle from the executable path.
 pub fn bundled_sweetest_path(exe: str) -> str {
@@ -474,9 +474,10 @@ pub fn bundled_sweetest_path(exe: str) -> str {
     "${dir}/sweetest"
 }
 
-fn sweetest_bin() -> str needs { std.sys.Env, std.sys.Fs } {
+fn sweetest_bin() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if std.sys.Env.var("SWEETEST_BIN") is .Some(b) { if b.len() > 0u64 { return b.clone() } }
-    if std.sys.Env.arg(0u64) is .Some(exe) {
+    let exe = try { std.sys.Process.self_path()? } catch { _ => "" }
+    if exe.len() > 0u64 {
         let p = bundled_sweetest_path(exe.clone())
         let found = try { std.sys.Fs.exists(p.clone())? } catch { _ => false }
         if p.len() > 0u64 && found { return p }
@@ -918,7 +919,7 @@ pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
     } else {
         "上下文 —".clone()
     }
-    let speed_text = if s.speed_tps > 0u64 { "${std.text.show(s.speed_tps)} 词元/秒".clone() } else { "— 词元/秒".clone() }
+    let speed_text = if s.speed_tps > 0u64 { "${std.text.show(s.speed_tps / 10u64)}.${std.text.show(s.speed_tps % 10u64)} 词元/秒".clone() } else { "— 词元/秒".clone() }
     let stats = zrowui_ui.text<Msg>("${ctx_text} · ${speed_text}", zrowui_ui.Style.new().mono().font_size(11.5f32).color(c_muted())).with_test_id("stats")
     let footer = zrowui_ui.row<Msg>(
         zrowui_ui.Style.new().flex_row().padding_top(8.0f32).padding_bottom(12.0f32).align_items(.Center).gap(8.0f32),

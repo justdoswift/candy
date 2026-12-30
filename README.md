@@ -1,12 +1,12 @@
 # Candy
 
-Sweetest 的专用 macOS 桌面客户端，版本 **0.0.1**。原生界面用 [zrowui](https://ui.zrow.dev/)（Blood）绘制，
+Sweetest 的专用 macOS 桌面客户端，版本 **0.0.2**。原生界面用 [zrowui](https://ui.zrow.dev/)（Blood）绘制，
 风格参考 [vercel-labs/tui](https://github.com/vercel-labs/tui)：等宽字符网格、键盘优先、
 类终端的只读输出流。
 
 ## 集成 sweetest
 
-- `sweetest/` 是 git submodule，钉在 sweetest 0.0.1（提供 `serve --stdio` 协议）。
+- `sweetest/` 是 git submodule，钉在 sweetest 0.0.2（提供 `serve --stdio` 协议）。
 - `scripts/build-app.sh` 构建两个二进制并组装 `build/Candy.app`：
   - `Contents/MacOS/candy`：客户端
   - `Contents/Resources/bin/sweetest`：内置 agent（版本记录在旁边的 `.sweetest-version`）
@@ -17,7 +17,7 @@ Sweetest 的专用 macOS 桌面客户端，版本 **0.0.1**。原生界面用 [z
 
 ```sh
 git submodule update --init --recursive
-bash scripts/build-app.sh      # -> build/Candy.app (0.0.1)
+bash scripts/build-app.sh      # -> build/Candy.app (0.0.2)
 blood check
 blood test
 ```
