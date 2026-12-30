@@ -595,11 +595,22 @@ fn status_marker(st: str) -> str {
     else { "●" }
 }
 
-fn status_color(th: zrowui_ui.Theme, st: str) -> zrowui_core_tree.Color {
-    if st == "error" { th.danger }
-    else if st == "stopping" || st == "stopped" { th.warning }
-    else if st == "running" { th.primary }
-    else { th.text_muted }
+// ---------- Rex-style warm liquid glass palette ----------
+
+fn c_ink() -> zrowui_core_tree.Color { zrowui_ui.hex(0x352F27u32) }
+fn c_ink2() -> zrowui_core_tree.Color { zrowui_ui.hex(0x5E5547u32) }
+fn c_muted() -> zrowui_core_tree.Color { zrowui_ui.hex(0x786E5E) }
+fn c_hair() -> zrowui_core_tree.Color { zrowui_ui.rgba(120u8, 96u8, 64u8, 46u8) }
+fn c_accent() -> zrowui_core_tree.Color { zrowui_ui.hex(0x8A5F2E) }
+fn c_run() -> zrowui_core_tree.Color { zrowui_ui.hex(0x2F5E8F) }
+fn c_warn() -> zrowui_core_tree.Color { zrowui_ui.hex(0x8C5F22) }
+fn c_err() -> zrowui_core_tree.Color { zrowui_ui.hex(0xA63C2E) }
+
+fn status_color(st: str) -> zrowui_core_tree.Color {
+    if st == "error" { c_err() }
+    else if st == "stopping" || st == "stopped" { c_warn() }
+    else if st == "running" { c_run() }
+    else { c_muted() }
 }
 
 fn size_of(kind: str) -> f32 {
@@ -608,30 +619,30 @@ fn size_of(kind: str) -> f32 {
     else { 13.0f32 }
 }
 
-fn content_color(th: zrowui_ui.Theme, kind: str) -> zrowui_core_tree.Color {
-    if kind == "user" { th.text_primary }
-    else if kind == "assistant" { th.text_primary }
-    else if kind == "tool" { th.text_secondary }
-    else if kind == "tool_active" { th.primary }
-    else if kind == "error" { th.danger }
-    else { th.text_muted }
+fn content_color(kind: str) -> zrowui_core_tree.Color {
+    if kind == "user" { c_ink() }
+    else if kind == "assistant" { c_ink() }
+    else if kind == "tool" { c_ink2() }
+    else if kind == "tool_active" { c_run() }
+    else if kind == "error" { c_err() }
+    else { c_muted() }
 }
 
-fn marker_color(th: zrowui_ui.Theme, kind: str) -> zrowui_core_tree.Color {
-    if kind == "user" { th.primary }
-    else if kind == "tool_active" { th.primary }
-    else if kind == "error" { th.danger }
-    else if kind == "tool" { th.text_secondary }
-    else { th.text_muted }
+fn marker_color(kind: str) -> zrowui_core_tree.Color {
+    if kind == "user" { c_accent() }
+    else if kind == "tool_active" { c_run() }
+    else if kind == "error" { c_err() }
+    else if kind == "tool" { c_ink2() }
+    else { c_muted() }
 }
 
-fn line_view(th: zrowui_ui.Theme, ln: Line, idx: u64) -> zrowui_ui.View<Msg> {
+fn line_view(ln: Line, idx: u64) -> zrowui_ui.View<Msg> {
     let sz = size_of(ln.kind.clone())
-    let ms = zrowui_ui.Style.new().mono().font_size(sz).color(marker_color(th, ln.kind.clone())).width(18.0f32).flex_shrink(0.0f32)
+    let ms = zrowui_ui.Style.new().mono().font_size(sz).color(marker_color(ln.kind.clone())).width(18.0f32).flex_shrink(0.0f32)
     let cs = if ln.kind == "user" || ln.kind == "tool_active" {
-        zrowui_ui.Style.new().mono().font_size(sz).color(content_color(th, ln.kind.clone())).bold().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
+        zrowui_ui.Style.new().mono().font_size(sz).color(content_color(ln.kind.clone())).bold().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
     } else {
-        zrowui_ui.Style.new().mono().font_size(sz).color(content_color(th, ln.kind.clone())).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
+        zrowui_ui.Style.new().mono().font_size(sz).color(content_color(ln.kind.clone())).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
     }
     let shown = if ln.text.len() == 0u64 { " ".clone() } else { ln.text.clone() }
     zrowui_ui.row<Msg>(
@@ -654,85 +665,129 @@ fn current_title(s: State) -> str {
     "新会话".clone()
 }
 
-fn empty_view(s: State, th: zrowui_ui.Theme) -> zrowui_ui.View<Msg> {
+fn empty_view(s: State) -> zrowui_ui.View<Msg> {
     let has_session = s.current.len() > 0u64
     let title = if has_session { "新会话已就绪" } else { "还没有会话" }
     let sub = if has_session { "在下方输入一句话开始这个会话" } else { "直接输入一句话开始，或点左侧「新会话」" }
     zrowui_ui.col<Msg>(
         zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32).justify_content(.Center).align_items(.Center).gap(10.0f32).padding(24.0f32),
         [
-            zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(18.0f32).bold().color(th.text_primary)).with_test_id("empty-title"),
-            zrowui_ui.text<Msg>(sub, zrowui_ui.Style.new().mono().font_size(13.0f32).color(th.text_secondary)).with_test_id("empty-hint"),
+            zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(18.0f32).bold().color(c_ink())).with_test_id("empty-title"),
+            zrowui_ui.text<Msg>(sub, zrowui_ui.Style.new().mono().font_size(13.0f32).color(c_ink2())).with_test_id("empty-hint"),
         ],
     )
 }
 
-fn send_button(s: State, th: zrowui_ui.Theme) -> zrowui_ui.View<Msg> {
+fn glass_pill(label: str, move msg: Msg, id: str, tint: zrowui_core_tree.Color, ink: zrowui_core_tree.Color) -> zrowui_ui.View<Msg> {
+    let look = zrowui_ui.Style.new()
+        .flex_row().align_items(.Center).justify_content(.Center)
+        .padding_xy(16.0f32, 9.0f32).border_radius(12.0f32)
+        .background_color(tint).backdrop_blur(16.0f32).backdrop_saturate(1.3f32)
+        .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 235u8))
+        .shadow(0.0f32, 4.0f32, 12.0f32, 0.0f32, zrowui_ui.rgba(110u8, 80u8, 45u8, 46u8))
+        .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 70u8))
+    zrowui_ui.box_view<Msg>(look, [
+        zrowui_ui.text<Msg>(label, zrowui_ui.Style.new().mono().font_size(12.5f32).bold().color(ink)),
+    ]).with_test_id(id).on_click(msg)
+}
+
+fn send_button(s: State) -> zrowui_ui.View<Msg> {
     if s.running {
-        zrowui_ui.secondary_button<Msg>(th, "■ 停止", .Stop).with_test_id("stop")
+        glass_pill("■ 停止", .Stop, "stop", zrowui_ui.rgba(255u8, 214u8, 204u8, 240u8), zrowui_ui.hex(0x7A372Bu32))
     } else {
-        zrowui_ui.primary_button<Msg>(th, "发送", .Send).with_test_id("send")
+        glass_pill("发送", .Send, "send", zrowui_ui.rgba(255u8, 226u8, 188u8, 240u8), zrowui_ui.hex(0x4A3420u32))
     }
+}
+
+/// Soft radial glow: stacked concentric circles with low alpha per ring.
+fn blob(cx: f32, cy: f32, size: f32, red: u8, green: u8, blue: u8) -> zrowui_ui.View<Msg> {
+    let rings: Vec<zrowui_ui.View<Msg>> = []
+    let n = 10u64
+    for i in 0u64..n {
+        let frac = 1.0f32 - i.to_f32() * 0.085f32
+        let sz = size * frac
+        let off = (size - sz) / 2.0f32
+        rings.push(zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().position(.Absolute).left(off).top(off).size(sz, sz)
+                .border_radius(sz / 2.0f32).background_color(zrowui_ui.rgba(red, green, blue, 16u8)),
+            [],
+        ))
+    }
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().position(.Absolute).left(cx - size / 2.0f32).top(cy - size / 2.0f32).size(size, size),
+        move rings,
+    )
 }
 
 pub fn view(s: State, _screen: zrowui_host.Screen) -> zrowui_ui.View<Msg> { view_main(s) }
 
 pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
-    let th = zrowui_ui.Theme.dark()
     // --- sidebar ---
     let side_rows: Vec<zrowui_ui.View<Msg>> = []
-    side_rows.push(zrowui_ui.text<Msg>("CANDY", zrowui_ui.Style.new().mono().font_size(13.0f32).bold().color(th.text_primary)))
-    side_rows.push(zrowui_ui.text<Msg>("sweetest 客户端 · v${version_text()}", zrowui_ui.Style.new().mono().font_size(10.5f32).color(th.text_muted)))
-    side_rows.push(zrowui_ui.secondary_button<Msg>(th, "＋ 新会话", .NewSession).with_test_id("new-session"))
+    side_rows.push(zrowui_ui.text<Msg>("CANDY", zrowui_ui.Style.new().mono().font_size(12.5f32).bold().color(c_ink())).with_key("brand"))
+    side_rows.push(zrowui_ui.text<Msg>("sweetest 客户端 · v${version_text()}", zrowui_ui.Style.new().mono().font_size(10.5f32).color(c_muted())).with_key("ver"))
+    let new_btn = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center)
+            .padding_xy(10.0f32, 8.0f32).border_radius(10.0f32)
+            .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 150u8)).backdrop_blur(16.0f32).backdrop_saturate(1.25f32)
+            .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 225u8))
+            .shadow(0.0f32, 2.0f32, 8.0f32, 0.0f32, zrowui_ui.rgba(110u8, 85u8, 55u8, 36u8))
+            .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 215u8)),
+        [zrowui_ui.text<Msg>("＋ 新会话", zrowui_ui.Style.new().mono().font_size(12.5f32).bold().color(c_ink2()))],
+    ).with_key("new-btn").with_test_id("new-session").on_click(.NewSession)
+    side_rows.push(new_btn)
     if s.sessions.len() == 0u64 {
-        side_rows.push(zrowui_ui.text<Msg>("还没有会话", zrowui_ui.Style.new().mono().font_size(11.0f32).color(th.text_muted)))
+        side_rows.push(zrowui_ui.text<Msg>("还没有会话", zrowui_ui.Style.new().mono().font_size(11.0f32).color(c_muted())).with_key("no-sess"))
     }
     for i in 0u64..s.sessions.len() {
         let row = s.sessions[i].clone()
         let selected = row.id == s.current
         let raw_title = if row.title.len() > 0u64 { row.title.clone() } else { "新会话".clone() }
-        let shown_title = clip_utf8(raw_title, 42u64)
-        let prefix = if selected { "▸ " } else { "  " }
+        let shown_title = clip_utf8(raw_title, 40u64)
         let title_style = if selected {
-            zrowui_ui.Style.new().mono().font_size(12.5f32).bold().color(th.text_primary)
+            zrowui_ui.Style.new().mono().font_size(12.5f32).bold().color(c_ink())
         } else {
-            zrowui_ui.Style.new().mono().font_size(12.5f32).color(th.text_secondary)
+            zrowui_ui.Style.new().mono().font_size(12.5f32).color(c_ink2())
         }
-        let meta_style = zrowui_ui.Style.new().mono().font_size(10.5f32).color(th.text_muted)
+        let meta_style = zrowui_ui.Style.new().mono().font_size(10.5f32).color(c_muted())
         let row_style = if selected {
-            zrowui_ui.Style.new().flex_col().padding_xy(8.0f32, 6.0f32).gap(2.0f32).background_color(th.bg_elevated).border_radius(th.radius_sm)
+            zrowui_ui.Style.new().flex_col().padding_xy(9.0f32, 7.0f32).gap(2.0f32)
+                .background_color(zrowui_ui.rgba(255u8, 254u8, 250u8, 224u8)).backdrop_blur(18.0f32).backdrop_saturate(1.3f32)
+                .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 240u8)).border_radius(11.0f32)
+                .shadow(0.0f32, 3.0f32, 10.0f32, 0.0f32, zrowui_ui.rgba(105u8, 82u8, 52u8, 44u8))
         } else {
-            zrowui_ui.Style.new().flex_col().padding_xy(8.0f32, 6.0f32).gap(2.0f32).border_radius(th.radius_sm).hover_bg(th.bg_elevated)
+            zrowui_ui.Style.new().flex_col().padding_xy(9.0f32, 7.0f32).gap(2.0f32).border_radius(11.0f32)
+                .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 120u8))
         }
         side_rows.push(
             zrowui_ui.col<Msg>(row_style, [
-                zrowui_ui.text<Msg>("${prefix}${shown_title}", title_style).with_key("st-${i}"),
-                zrowui_ui.text<Msg>("    ${std.text.show(row.messages)} 条消息", meta_style).with_key("sm-${i}"),
+                zrowui_ui.text<Msg>(shown_title, title_style).with_key("st-${i}"),
+                zrowui_ui.text<Msg>("${std.text.show(row.messages)} 条消息", meta_style).with_key("sm-${i}"),
             ]).with_key("row-${row.id}").with_test_id("session-${row.id}").on_click(.Open(row.id.clone())),
         )
     }
     let side = zrowui_ui.scroll_area<Msg>(
-        zrowui_ui.Style.new().flex_col().width(220.0f32).padding(12.0f32).gap(8.0f32).background_color(th.bg_surface),
+        zrowui_ui.Style.new().flex_col().width(216.0f32).padding_left(16.0f32).padding_right(10.0f32).padding_top(16.0f32).padding_bottom(12.0f32).gap(8.0f32),
         move side_rows,
     )
-    // --- main column ---
+    // --- main glass panel ---
     let title = current_title(s.clone())
     let st = s.status.clone()
     let status_text = "${status_marker(st.clone())} ${status_label(st.clone())}"
     let header = zrowui_ui.row<Msg>(
         zrowui_ui.Style.new().flex_row().padding_top(14.0f32).padding_bottom(10.0f32).gap(12.0f32).align_items(.Center),
         [
-            zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(13.0f32).bold().color(th.text_primary)).with_test_id("current-session"),
+            zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(13.0f32).bold().color(c_ink())).with_test_id("current-session"),
             zrowui_ui.spacer<Msg>(1.0f32),
-            zrowui_ui.text<Msg>(status_text, zrowui_ui.Style.new().mono().font_size(12.0f32).color(status_color(th, st.clone()))).with_test_id("status"),
+            zrowui_ui.text<Msg>(status_text, zrowui_ui.Style.new().mono().font_size(12.0f32).color(status_color(st.clone()))).with_test_id("status"),
         ],
     )
     let transcript: zrowui_ui.View<Msg> = if s.lines.len() == 0u64 {
-        empty_view(s.clone(), th)
+        empty_view(s.clone())
     } else {
         let rows: Vec<zrowui_ui.View<Msg>> = []
         for i in 0u64..s.lines.len() {
-            rows.push(line_view(th, s.lines[i].clone(), i))
+            rows.push(line_view(s.lines[i].clone(), i))
         }
         let fade = zrowui_core_tree.EdgeFade { start: 0.0f32, end: 0.0f32, top: 28.0f32, bottom: 8.0f32 }
         let area_style = zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32)
@@ -743,8 +798,10 @@ pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
     let field_style = zrowui_ui.Style.new()
         .flex_grow(1.0f32).min_height(38.0f32)
         .padding_xy(12.0f32, 9.0f32)
-        .background_color(th.bg_input).border_color(th.border).border_radius(th.radius_sm)
-        .color(th.text_primary).font_size(13.0f32).mono()
+        .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 152u8)).backdrop_blur(18.0f32).backdrop_saturate(1.25f32)
+        .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 225u8)).border_radius(12.0f32)
+        .shadow(0.0f32, 2.0f32, 8.0f32, 0.0f32, zrowui_ui.rgba(110u8, 85u8, 55u8, 30u8))
+        .color(c_ink()).font_size(13.0f32).mono()
     let field = zrowui_ui.text_field<Msg>("composer", s.input.clone(), " 给 sweetest 发消息…", field_style)
         .on_change(.Input)
         .on_submit(.Send)
@@ -754,10 +811,10 @@ pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
         zrowui_ui.Style.new().flex_row().gap(8.0f32).align_items(.Center),
         [
             field,
-            send_button(s.clone(), th),
+            send_button(s.clone()),
         ],
     )
-    let hint = zrowui_ui.text<Msg>("Enter 发送 · Shift+Enter 换行 · Esc 停止 · ⌘N 新会话", zrowui_ui.Style.new().mono().font_size(11.0f32).color(th.text_muted))
+    let hint = zrowui_ui.text<Msg>("Enter 发送 · Shift+Enter 换行 · Esc 停止 · ⌘N 新会话", zrowui_ui.Style.new().mono().font_size(11.0f32).color(c_muted()))
         .with_test_id("composer-hint")
     let hint_wrap = zrowui_ui.box_view<Msg>(
         zrowui_ui.Style.new().flex_row().padding_top(8.0f32).padding_bottom(12.0f32),
@@ -765,21 +822,42 @@ pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
     )
     let stage = zrowui_ui.col<Msg>(
         zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32)
-            .width_pct(100.0f32).max_width(920.0f32).padding_xy(24.0f32, 0.0f32),
-        [header, zrowui_ui.divider<Msg>(th.border, 1.0f32), transcript, composer, hint_wrap],
+            .width_pct(100.0f32).max_width(920.0f32).padding_xy(22.0f32, 0.0f32),
+        [header, zrowui_ui.divider<Msg>(c_hair(), 1.0f32), transcript, composer, hint_wrap],
     )
-    let main_col = zrowui_ui.col<Msg>(
-        zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32).align_items(.Center).background_color(th.bg_canvas),
+    let panel = zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32).min_height(0.0f32).align_items(.Center)
+            .background_color(zrowui_ui.rgba(255u8, 252u8, 246u8, 170u8)).backdrop_blur(28.0f32).backdrop_saturate(1.45f32)
+            .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 235u8)).border_radius(18.0f32)
+            .shadow(0.0f32, 16.0f32, 38.0f32, 0.0f32, zrowui_ui.rgba(96u8, 74u8, 46u8, 66u8)),
         [stage],
     )
-    zrowui_ui.row<Msg>(
-        zrowui_ui.Style.new().flex_row().flex_grow(1.0f32).background_color(th.bg_canvas),
-        [side, main_col],
+    let main_wrap = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().flex_row().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
+            .padding_top(12.0f32).padding_right(12.0f32).padding_bottom(12.0f32).padding_left(4.0f32),
+        [panel],
     )
+    let content = zrowui_ui.row<Msg>(
+        zrowui_ui.Style.new().flex_row().flex_grow(1.0f32).min_width(0.0f32),
+        [side, main_wrap],
+    )
+    let bg = zrowui_ui.Style.new().flex_row().flex_grow(1.0f32)
+        .background_gradient([0.0f32, 0.0f32], [1.0f32, 1.0f32], [
+            zrowui_ui.GradientStop.at(zrowui_ui.hex(0xF6F0E5u32), 0.0f32),
+            zrowui_ui.GradientStop.at(zrowui_ui.hex(0xEFE4D3u32), 0.45f32),
+            zrowui_ui.GradientStop.at(zrowui_ui.hex(0xE7D7C1u32), 1.0f32),
+        ])
+    zrowui_ui.box_view<Msg>(bg, [
+        blob(250.0f32, 70.0f32, 620.0f32, 247u8, 196u8, 150u8),
+        blob(930.0f32, 120.0f32, 580.0f32, 176u8, 201u8, 224u8),
+        blob(560.0f32, 600.0f32, 640.0f32, 246u8, 214u8, 160u8),
+        blob(880.0f32, 470.0f32, 470.0f32, 238u8, 188u8, 176u8),
+        blob(300.0f32, 610.0f32, 500.0f32, 188u8, 206u8, 184u8),
+        content,
+    ])
     .on_key("Esc", .Stop)
     .on_key("Meta+N", .NewSession)
 }
-
 pub fn main() -> u8 {
     provide {
         zrowui_ui.Native,
@@ -791,6 +869,7 @@ pub fn main() -> u8 {
         let start = initial_state()
         let bin = sweetest_bin()
         let window = zrowui_ui.AppConfig.default_with("Candy", 1080u32, 720u32)
+        window.clear_color = zrowui_ui.hex(0xEFE5D6u32)
         let jobs: zrowui_lane.Lane<Job, Msg> = zrowui_lane.Lane.new()
         let port = jobs.port
         scope {
