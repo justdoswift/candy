@@ -119,6 +119,15 @@ test "render polish evidence states" {
         let _ = h.hover_test_id("model-select")
         let _ = h.step_frame()?
         h.save_png("${dir}/10-hover-chip.png")?
+
+        // 11: sidebar collapsed — expand button sits at the panel header's left edge.
+        let col = sample_state()
+        col.side_collapsed = true
+        let cs = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
+        defer cs.close()
+        cs.mount(view_main(col))
+        let _ = cs.step_frame()?
+        cs.save_png("${dir}/11-side-collapsed.png")?
         assert true
     }
 }
