@@ -883,12 +883,18 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
     // --- main panel: header (title + repo), sweetest stream, fx-style composer ---
     let title = current_title(s.clone())
     let header_parts: Vec<zrowui_ui.View<Msg>> = []
-    header_parts.push(zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(13.0f32).bold().color(c_ink())).with_test_id("current-session"))
+    let title_chip = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().flex_row().align_items(.Center).padding_xy(7.0f32, 2.0f32).border_radius(6.0f32)
+            .border(1.0f32, zrowui_ui.rgba(140u8, 120u8, 90u8, 48u8))
+            .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 120u8)),
+        [zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(11.5f32).bold().color(c_ink())).with_test_id("current-session")],
+    )
+    header_parts.push(title_chip)
     if s.repo.len() > 0u64 {
-        header_parts.push(zrowui_ui.text<Msg>("git · ${s.repo}", zrowui_ui.Style.new().mono().font_size(12.0f32).color(c_muted())).with_test_id("repo"))
+        header_parts.push(zrowui_ui.text<Msg>("git · ${s.repo}", zrowui_ui.Style.new().mono().font_size(11.0f32).color(c_muted())).with_test_id("repo"))
     }
     let header = zrowui_ui.row<Msg>(
-        zrowui_ui.Style.new().flex_row().padding_top(14.0f32).padding_bottom(10.0f32).gap(12.0f32).align_items(.Center),
+        zrowui_ui.Style.new().flex_row().padding_top(8.0f32).padding_bottom(6.0f32).gap(8.0f32).align_items(.Center),
         move header_parts,
     )
     let transcript: zrowui_ui.View<Msg> = if s.lines.len() == 0u64 {
@@ -900,7 +906,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         }
         let fade = zrowui_core_tree.EdgeFade { start: 0.0f32, end: 0.0f32, top: 10.0f32, bottom: 6.0f32 }
         let area_style = zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32)
-            .padding_top(12.0f32).padding_bottom(8.0f32).gap(3.0f32)
+            .padding_top(10.0f32).padding_bottom(8.0f32).gap(3.0f32)
             .edge_fade(fade)
         zrowui_ui.scroll_area<Msg>(area_style, move rows).with_id("log").follow_end()
     }
@@ -1003,7 +1009,6 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
     let lower_box = zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().flex_col(), move lower_kids)
     let stage_rows: Vec<zrowui_ui.View<Msg>> = []
     stage_rows.push(header)
-    stage_rows.push(zrowui_ui.divider<Msg>(c_hair(), 1.0f32))
     stage_rows.push(transcript)
     stage_rows.push(lower_box)
     let stage = zrowui_ui.col<Msg>(
