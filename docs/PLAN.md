@@ -47,3 +47,9 @@ Sweetest 专用客户端：原生 macOS 桌面 app，zrowui（Blood）绘制，T
 2. app spawn `sweetest serve` 子进程。
 3. 不做文件抽屉、成本统计页（只留一行用量摘要）。
 4. 先 macOS arm64 正式签名分发。
+
+## 进度
+
+- [x] 里程碑 0：zrowui 0.3.0 探针可编译、离屏渲染出 `.shots/app.png`，测试 1/1 通过。
+- [x] 里程碑 1：sweetest `run_agent_ex_sink` 事件 sink + `serve --stdio`（ping/session.new/session.list/session.send 冒烟通过）；CLI 输出不变，`blood test` 36/36。
+- [ ] 里程碑 2：客户端骨架（下一步）。
