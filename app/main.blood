@@ -4,8 +4,9 @@ namespace candy
 
 pub struct Line { pub kind: str, pub marker: str, pub text: str }
 pub struct SessionRow { pub id: str, pub title: str, pub messages: u64 }
+pub struct ModelRow { pub id: str, pub context: u64 }
 
-pub enum Job { List, New, Load(str), Send(str, str, u64), Stop }
+pub enum Job { List, New, Load(str), Send(str, str, u64, str), Stop }
 
 pub enum Msg {
     Input,
@@ -16,6 +17,8 @@ pub enum Msg {
     Line(str),
     Stopped,
     WorkErr(str),
+    ToggleModel,
+    PickModel(str),
 }
 
 pub struct State {
@@ -28,12 +31,21 @@ pub struct State {
     pub pending: str,
     pub queued_prompt: str,
     pub tool_row: i64,
+    pub models: Vec<ModelRow>,
+    pub model: str,
+    pub model_menu: bool,
+    pub repo: str,
+    pub ctx_tokens: u64,
+    pub ctx_window: u64,
+    pub speed_tps: u64,
 }
 
 pub fn empty_state() -> State {
     State {
         sessions: [], current: "", lines: [], input: "", running: false, status: "ready",
         pending: "", queued_prompt: "", tool_row: -1i64,
+        models: [], model: "", model_menu: false, repo: "",
+        ctx_tokens: 0u64, ctx_window: 0u64, speed_tps: 0u64,
     }
 }
 
@@ -92,6 +104,36 @@ fn parse_sessions(line: str) -> Vec<SessionRow> {
         }
     } catch { _ => () }
     out
+}
+
+fn parse_models(json: str) -> Vec<ModelRow> {
+    let out: Vec<ModelRow> = []
+    let b = std.bytes.of_str(json.clone())
+    let c = std.json.Cursor.new(b)
+    try {
+        if c.opt_field("result")? is .Some(res) {
+            if res.opt_field("models")? is .Some(arr) {
+                let it = arr
+                while it.next_elem()? is .Some(el) {
+                    let id = try { el.str_or("id", "")? } catch { _ => "" }
+                    let cx = try { el.u64_or("context", 0u64)? } catch { _ => 0u64 }
+                    if id.len() > 0u64 { out.push(ModelRow { id: id, context: cx }) }
+                }
+            }
+        }
+    } catch { _ => () }
+    out
+}
+
+fn parse_result_str(json: str, key: str) -> str {
+    let b = std.bytes.of_str(json.clone())
+    let c = std.json.Cursor.new(b)
+    try {
+        if c.opt_field("result")? is .Some(res) {
+            return try { res.str_or(key.clone(), "")? } catch { _ => "" }
+        }
+    } catch { _ => () }
+    ""
 }
 
 fn parse_messages(json: str) -> Vec<Line> {
@@ -268,6 +310,12 @@ pub fn apply_event(mut s: State, json: str) {
         if err.len() > 0u64 { s.lines.push(line("error", "!", "工具执行出错：${clip_preview(err, 120u64)}")) }
         let out = j_str(json.clone(), "output")
         if out.len() > 0u64 { push_output(mut s, out) }
+    } else if ty == "turn.end" {
+        let pt = j_u64(json.clone(), "prompt_tokens")
+        let ct = j_u64(json.clone(), "completion_tokens")
+        let dms = j_u64(json.clone(), "duration_ms")
+        if pt > 0u64 { s.ctx_tokens = pt + ct }
+        if dms > 0u64 && ct > 0u64 { s.speed_tps = ct * 1000u64 / dms }
     } else if ty == "error" {
         push_error(mut s, j_str(json.clone(), "message"))
     } else if ty == "run.end" {
@@ -286,6 +334,16 @@ pub fn apply_event(mut s: State, json: str) {
 pub fn update(mut s: State, move m: Msg, move ev: zrowui_ui.UiEvent, mut _desk: zrowui_host.Desk, jobs: zrowui_lane.LaneDesk<Job, Msg>) {
     match move m {
         .Input => s.input = ev.value.clone(),
+        .ToggleModel => {
+            if s.models.len() > 0u64 { s.model_menu = !s.model_menu }
+        }
+        .PickModel(id) => {
+            s.model = id.clone()
+            s.model_menu = false
+            for m in s.models {
+                if m.id == id { s.ctx_window = m.context }
+            }
+        }
         .NewSession => {
             if !s.running {
                 s.pending = "new"
@@ -317,7 +375,7 @@ pub fn update(mut s: State, move m: Msg, move ev: zrowui_ui.UiEvent, mut _desk: 
                         let _ = jobs.send(.New)
                     } else {
                         s.pending = "send"
-                        let _ = jobs.send(.Send(s.current.clone(), prompt, 12u64))
+                        let _ = jobs.send(.Send(s.current.clone(), prompt, 12u64, s.model.clone()))
                     }
                 }
             }
@@ -368,7 +426,7 @@ pub fn update(mut s: State, move m: Msg, move ev: zrowui_ui.UiEvent, mut _desk: 
                         s.pending = "send"
                         s.running = true
                         s.status = "running".clone()
-                        let _ = jobs.send(.Send(s.current.clone(), q, 12u64))
+                        let _ = jobs.send(.Send(s.current.clone(), q, 12u64, s.model.clone()))
                     } else {
                         s.running = false
                         s.status = "error".clone()
@@ -486,6 +544,14 @@ fn initial_state() -> State needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
         let r2 = blocking_call(bin.clone(), "{\"id\":2,\"method\":\"session.load\",\"session\":${json_escape(first)}}")
         st.lines = parse_messages(r2.clone())
     }
+    let r3 = blocking_call(bin.clone(), "{\"id\":3,\"method\":\"workspace\"}")
+    st.repo = parse_result_str(r3, "repo")
+    let r4 = blocking_call(bin.clone(), "{\"id\":4,\"method\":\"models\"}")
+    st.models = parse_models(r4.clone())
+    st.model = parse_result_str(r4, "current")
+    for m in st.models {
+        if m.id == st.model { st.ctx_window = m.context }
+    }
     st.status = "ready".clone()
     st
 }
@@ -506,9 +572,9 @@ fn beside(port: std.sync.Channel<zrowui_lane.LaneWorker<Job, Msg>>, bin: str) ne
                     .List => "{\"id\":${std.text.show(rid)},\"method\":\"session.list\"}",
                     .New => "{\"id\":${std.text.show(rid)},\"method\":\"session.new\"}",
                     .Load(sid) => "{\"id\":${std.text.show(rid)},\"method\":\"session.load\",\"session\":${json_escape(sid)}}",
-                    .Send(sid, prompt, mt) => {
+                    .Send(sid, prompt, mt, model) => {
                         is_send = true
-                        "{\"id\":${std.text.show(rid)},\"method\":\"session.send\",\"session\":${json_escape(sid)},\"prompt\":${json_escape(prompt)},\"max_turns\":${std.text.show(mt)}}"
+                        "{\"id\":${std.text.show(rid)},\"method\":\"session.send\",\"session\":${json_escape(sid)},\"prompt\":${json_escape(prompt)},\"max_turns\":${std.text.show(mt)},\"model\":${json_escape(model)}}"
                     }
                     .Stop => "",
                 }
@@ -719,6 +785,31 @@ fn blob(cx: f32, cy: f32, size: f32, red: u8, green: u8, blue: u8) -> zrowui_ui.
     )
 }
 
+fn short_model(id: str) -> str {
+    let cut = 0u64
+    let i = 0u64
+    while i < id.len() {
+        if id.byte(i) == 47u8 { cut = i + 1u64 }
+        i += 1u64
+    }
+    if cut >= id.len() { return id.clone() }
+    id[cut..id.len()].clone()
+}
+
+fn fmt_k(n: u64) -> str {
+    if n >= 1000000u64 {
+        let whole = n / 1000000u64
+        let frac = (n % 1000000u64) / 100000u64
+        if frac == 0u64 { "${std.text.show(whole)}M" } else { "${std.text.show(whole)}.${std.text.show(frac)}M" }
+    } else if n >= 1000u64 {
+        let whole = n / 1000u64
+        let frac = (n % 1000u64) / 100u64
+        if frac == 0u64 { "${std.text.show(whole)}k" } else { "${std.text.show(whole)}.${std.text.show(frac)}k" }
+    } else {
+        std.text.show(n)
+    }
+}
+
 pub fn view(s: State, _screen: zrowui_host.Screen) -> zrowui_ui.View<Msg> { view_main(s) }
 
 pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
@@ -771,17 +862,16 @@ pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
             .background_color(zrowui_ui.hex(0xFCF8F2u32)),
         move side_rows,
     )
-    // --- main canvas (flat #F6F0DF with a faint top rim, no white card) ---
+    // --- main panel: header (title + repo), sweetest stream, fx-style composer ---
     let title = current_title(s.clone())
-    let st = s.status.clone()
-    let status_text = "${status_marker(st.clone())} ${status_label(st.clone())}"
+    let header_parts: Vec<zrowui_ui.View<Msg>> = []
+    header_parts.push(zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(13.0f32).bold().color(c_ink())).with_test_id("current-session"))
+    if s.repo.len() > 0u64 {
+        header_parts.push(zrowui_ui.text<Msg>("⑂ ${s.repo}", zrowui_ui.Style.new().mono().font_size(12.0f32).color(c_muted())).with_test_id("repo"))
+    }
     let header = zrowui_ui.row<Msg>(
-        zrowui_ui.Style.new().flex_row().padding_top(16.0f32).padding_bottom(10.0f32).gap(12.0f32).align_items(.Center),
-        [
-            zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(13.0f32).bold().color(c_ink())).with_test_id("current-session"),
-            zrowui_ui.spacer<Msg>(1.0f32),
-            zrowui_ui.text<Msg>(status_text, zrowui_ui.Style.new().mono().font_size(12.0f32).color(status_color(st.clone()))).with_test_id("status"),
-        ],
+        zrowui_ui.Style.new().flex_row().padding_top(14.0f32).padding_bottom(10.0f32).gap(12.0f32).align_items(.Center),
+        move header_parts,
     )
     let transcript: zrowui_ui.View<Msg> = if s.lines.len() == 0u64 {
         empty_view(s.clone())
@@ -797,34 +887,80 @@ pub fn view_main(s: State) -> zrowui_ui.View<Msg> {
         zrowui_ui.scroll_area<Msg>(area_style, move rows).with_id("log").follow_end()
     }
     let field_style = zrowui_ui.Style.new()
-        .flex_grow(1.0f32).min_height(38.0f32)
-        .padding_xy(12.0f32, 9.0f32)
-        .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 135u8)).backdrop_blur(16.0f32).backdrop_saturate(1.2f32)
-        .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 195u8)).border_radius(11.0f32)
-        .shadow(0.0f32, 2.0f32, 6.0f32, 0.0f32, zrowui_ui.rgba(110u8, 90u8, 60u8, 24u8))
+        .flex_grow(1.0f32).min_height(22.0f32)
+        .background_color(zrowui_ui.transparent())
         .color(c_ink()).font_size(13.0f32).mono()
-    let field = zrowui_ui.text_field<Msg>("composer", s.input.clone(), " 给 sweetest 发消息…", field_style)
+    let field = zrowui_ui.text_field<Msg>("composer", s.input.clone(), "问 sweetest 关于这个代码库…", field_style)
         .on_change(.Input)
         .on_submit(.Send)
-        .multiline(140.0f32, .Submits)
         .autofocus()
-    let composer = zrowui_ui.row<Msg>(
-        zrowui_ui.Style.new().flex_row().gap(8.0f32).align_items(.Center),
+    let composer_box = zrowui_ui.row<Msg>(
+        zrowui_ui.Style.new().flex_row().gap(8.0f32).align_items(.Center)
+            .padding_xy(14.0f32, 10.0f32).border_radius(12.0f32)
+            .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 135u8)).backdrop_blur(16.0f32).backdrop_saturate(1.2f32)
+            .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 195u8))
+            .shadow(0.0f32, 2.0f32, 6.0f32, 0.0f32, zrowui_ui.rgba(110u8, 90u8, 60u8, 24u8)),
         [
+            zrowui_ui.text<Msg>("❯", zrowui_ui.Style.new().mono().font_size(13.0f32).bold().color(c_accent())),
             field,
-            send_button(s.clone()),
         ],
     )
-    let hint = zrowui_ui.text<Msg>("Enter 发送 · Shift+Enter 换行 · Esc 停止 · ⌘N 新会话", zrowui_ui.Style.new().mono().font_size(11.0f32).color(c_muted()))
-        .with_test_id("composer-hint")
-    let hint_wrap = zrowui_ui.box_view<Msg>(
-        zrowui_ui.Style.new().flex_row().padding_top(8.0f32).padding_bottom(12.0f32),
-        [hint],
+    let model_label = if s.model.len() > 0u64 { short_model(s.model.clone()) } else { "选择模型".clone() }
+    let model_chip = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().flex_row().align_items(.Center).padding_xy(8.0f32, 4.0f32).border_radius(8.0f32)
+            .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 110u8)),
+        [zrowui_ui.text<Msg>("◈ ${model_label} ▾", zrowui_ui.Style.new().mono().font_size(11.5f32).color(c_ink2()))],
+    ).with_test_id("model-select").on_click(.ToggleModel)
+    let ctx_text = if s.ctx_window > 0u64 {
+        "上下文 ${fmt_k(s.ctx_tokens)}/${fmt_k(s.ctx_window)}".clone()
+    } else if s.ctx_tokens > 0u64 {
+        "上下文 ${fmt_k(s.ctx_tokens)}".clone()
+    } else {
+        "上下文 —".clone()
+    }
+    let speed_text = if s.speed_tps > 0u64 { "${std.text.show(s.speed_tps)} 词元/秒".clone() } else { "— 词元/秒".clone() }
+    let stats = zrowui_ui.text<Msg>("${ctx_text} · ${speed_text}", zrowui_ui.Style.new().mono().font_size(11.5f32).color(c_muted())).with_test_id("stats")
+    let footer = zrowui_ui.row<Msg>(
+        zrowui_ui.Style.new().flex_row().padding_top(8.0f32).padding_bottom(12.0f32).align_items(.Center).gap(8.0f32),
+        [model_chip, zrowui_ui.spacer<Msg>(1.0f32), stats],
     )
+    let lower: Vec<zrowui_ui.View<Msg>> = []
+    if s.model_menu && s.models.len() > 0u64 {
+        let opts: Vec<zrowui_ui.View<Msg>> = []
+        for i in 0u64..s.models.len() {
+            let m = s.models[i].clone()
+            let sel = m.id == s.model
+            let os = if sel {
+                zrowui_ui.Style.new().flex_row().padding_xy(10.0f32, 6.0f32).border_radius(8.0f32)
+                    .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 190u8))
+            } else {
+                zrowui_ui.Style.new().flex_row().padding_xy(10.0f32, 6.0f32).border_radius(8.0f32)
+                    .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 130u8))
+            }
+            let oc = if sel { c_ink() } else { c_ink2() }
+            opts.push(zrowui_ui.box_view<Msg>(os, [
+                zrowui_ui.text<Msg>(clip_utf8(m.id.clone(), 44u64), zrowui_ui.Style.new().mono().font_size(12.0f32).color(oc)),
+            ]).with_key("mo-${i}").with_test_id("model-opt-${i}").on_click(.PickModel(m.id.clone())))
+        }
+        lower.push(zrowui_ui.col<Msg>(
+            zrowui_ui.Style.new().flex_col().gap(2.0f32).padding(6.0f32).border_radius(10.0f32)
+                .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 220u8))
+                .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 210u8))
+                .shadow(0.0f32, 4.0f32, 14.0f32, 0.0f32, zrowui_ui.rgba(96u8, 80u8, 55u8, 46u8)),
+            move opts,
+        ).with_key("model-menu").with_test_id("model-menu"))
+    }
+    lower.push(composer_box)
+    lower.push(footer)
+    let stage_rows: Vec<zrowui_ui.View<Msg>> = []
+    stage_rows.push(header)
+    stage_rows.push(zrowui_ui.divider<Msg>(c_hair(), 1.0f32))
+    stage_rows.push(transcript)
+    for item in lower { stage_rows.push(item.clone()) }
     let stage = zrowui_ui.col<Msg>(
         zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32)
             .width_pct(100.0f32).max_width(920.0f32).padding_xy(24.0f32, 0.0f32),
-        [header, zrowui_ui.divider<Msg>(c_hair(), 1.0f32), transcript, composer, hint_wrap],
+        move stage_rows,
     )
     let panel_style = zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32).min_height(0.0f32).align_items(.Center)
         .background_color(zrowui_ui.hex(0xFCF6EAu32))

@@ -65,6 +65,12 @@ test "view mounts composer, sessions and transcript" {
         let s = empty_state()
         s.sessions.push(SessionRow { id: "s-1", title: "修复解析边界", messages: 3u64 })
         s.current = "s-1"
+        s.repo = "shadow-demon"
+        s.model = "openkodo/deepseek-v4.1-flash-1214"
+        s.models.push(ModelRow { id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000u64 })
+        s.ctx_tokens = 4450u64
+        s.ctx_window = 1000000u64
+        s.speed_tps = 42u64
         s.lines.push(line("user", "❯", "hello"))
         s.lines.push(line("assistant", " ", "hi there"))
         s.lines.push(line("tool", "●", "codemode(bash echo hi)  12ms ✓"))
@@ -77,8 +83,9 @@ test "view mounts composer, sessions and transcript" {
         assert sess.box_of_test_id("session-s-1") is .Some
         assert sess.box_of_test_id("current-session") is .Some
         assert sess.box_of_test_id("line-1") is .Some
-        assert sess.box_of_test_id("status") is .Some
-        assert sess.box_of_test_id("composer-hint") is .Some
+        assert sess.box_of_test_id("repo") is .Some
+        assert sess.box_of_test_id("model-select") is .Some
+        assert sess.box_of_test_id("stats") is .Some
         let msgs = sess.click_test_id("new-session")
         assert msgs.len() > 0u64
         let got_new = false
