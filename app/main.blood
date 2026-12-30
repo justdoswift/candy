@@ -177,7 +177,7 @@ fn nested_lines(json: str) -> Vec<Line> {
                 let ok = try { el.bool_or("ok", true)? } catch { _ => true }
                 let mark = if ok { "✓" } else { "✗" }
                 let pv = clip_preview(args.clone(), 60u64)
-                out.push(line("nested", " ↳", "${tool}(${pv})  ${std.text.show(ms)}ms ${mark}"))
+                out.push(line("nested", "└", "${tool}(${pv})  ${std.text.show(ms)}ms ${mark}"))
             }
         }
     } catch { _ => () }
@@ -271,7 +271,7 @@ fn push_output(mut s: State, out: str) {
     let rest = out.clone()
     while rest.len() > 0u64 && shown < max_lines {
         let one = first_line(rest.clone())
-        s.lines.push(line("output", " ", one))
+        s.lines.push(line("output", "|", one))
         if one.len() >= rest.len() { return }
         rest = rest[one.len() + 1u64..rest.len()].clone()
         shown += 1u64
@@ -749,27 +749,95 @@ fn marker_color(kind: str) -> zrowui_core_tree.Color {
     else if kind == "tool_active" { c_run() }
     else if kind == "error" { c_err() }
     else if kind == "tool" { c_ink2() }
+    else if kind == "output" { zrowui_ui.rgba(120u8, 100u8, 70u8, 120u8) }
     else { c_muted() }
 }
 
-fn line_view(ln: Line, idx: u64, fresh: bool) -> zrowui_ui.View<Msg> {
-    let sz = size_of(ln.kind.clone())
-    let ms = zrowui_ui.Style.new().mono().font_size(sz).color(marker_color(ln.kind.clone())).width(18.0f32).flex_shrink(0.0f32)
-    let cs = if ln.kind == "user" || ln.kind == "tool_active" {
-        zrowui_ui.Style.new().mono().font_size(sz).color(content_color(ln.kind.clone())).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
-    } else {
-        zrowui_ui.Style.new().mono().font_size(sz).color(content_color(ln.kind.clone())).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
+// Splits a trailing "  412ms ✓" duration off a tool or nested row so it can be right-aligned.
+fn split_duration(text: str) -> (str, str) {
+    let n = text.len()
+    if n < 4u64 { return (text.clone(), "".clone()) }
+    let cut = 0u64
+    let i = 0u64
+    while i + 1u64 < n {
+        if text.byte(i) == 32u8 && text.byte(i + 1u64) == 32u8 { cut = i }
+        i += 1u64
     }
-    let cs2 = cs
-    let shown = if ln.text.len() == 0u64 { " ".clone() } else { ln.text.clone() }
-    let pad_top = if ln.kind == "user" && idx > 0u64 { 14.0f32 } else { 0.0f32 }
-    let pad_left = if ln.kind == "nested" { 14.0f32 } else { 0.0f32 }
+    if cut == 0u64 { return (text.clone(), "".clone()) }
+    let tail = text[cut + 2u64..n].clone()
+    let tl = tail.len()
+    if tl < 3u64 || tl > 14u64 { return (text.clone(), "".clone()) }
+    // Must end with a check or cross mark (3-byte UTF-8 sequence).
+    if tail.byte(tl - 3u64) != 226u8 || tail.byte(tl - 2u64) != 156u8 { return (text.clone(), "".clone()) }
+    (text[0u64..cut].clone(), tail)
+}
+
+// Splits "name(args)" into the call name and the remaining argument text.
+fn split_call(text: str) -> (str, str) {
+    let n = text.len()
+    let i = 0u64
+    while i < n {
+        if text.byte(i) == 40u8 { return (text[0u64..i].clone(), text[i..n].clone()) }
+        i += 1u64
+    }
+    (text.clone(), "".clone())
+}
+
+// Vertical rhythm between kinds of rows in the stream.
+fn pad_top_for(kind: str, prev: str, idx: u64) -> f32 {
+    if kind == "user" { if idx > 0u64 { 16.0f32 } else { 0.0f32 } }
+    else if kind == "assistant" {
+        if prev == "tool" || prev == "tool_active" || prev == "nested" || prev == "output" || prev == "meta" || prev == "hint" || prev == "error" { 10.0f32 } else { 0.0f32 }
+    }
+    else if kind == "tool" || kind == "tool_active" {
+        if prev == "assistant" || prev == "user" || prev == "output" || prev == "nested" || prev == "hint" { 6.0f32 } else { 0.0f32 }
+    }
+    else if kind == "output" { if prev == "tool" || prev == "tool_active" || prev == "nested" { 3.0f32 } else { 0.0f32 } }
+    else if kind == "meta" { 12.0f32 }
+    else if kind == "hint" { 2.0f32 }
+    else if kind == "error" { 8.0f32 }
+    else { 0.0f32 }
+}
+
+fn line_view(ln: Line, idx: u64, fresh: bool, prev: str) -> zrowui_ui.View<Msg> {
+    let kind = ln.kind.clone()
+    let sz = size_of(kind.clone())
+    let ms = zrowui_ui.Style.new().mono().font_size(sz).color(marker_color(kind.clone())).width(18.0f32).flex_shrink(0.0f32)
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    kids.push(zrowui_ui.text<Msg>(ln.marker.clone(), ms).with_key("m-${idx}"))
+    let is_call = kind == "tool" || kind == "tool_active" || kind == "nested"
+    let raw_text = if ln.text.len() == 0u64 { " ".clone() } else { ln.text.clone() }
+    let main_text = raw_text.clone()
+    let dur = "".clone()
+    if is_call {
+        let (m, d) = split_duration(raw_text.clone())
+        main_text = m
+        dur = d
+    }
+    if is_call && main_text.len() > 0u64 {
+        let (name, args) = split_call(main_text.clone())
+        let name_ink = if kind == "tool_active" { c_run() } else if kind == "tool" { c_ink() } else { c_ink2() }
+        let arg_ink = if kind == "nested" { c_muted() } else { c_ink2() }
+        let call_kids: Vec<zrowui_ui.View<Msg>> = []
+        call_kids.push(zrowui_ui.text<Msg>(name, zrowui_ui.Style.new().mono().font_size(sz).color(name_ink).flex_shrink(0.0f32)).with_key("n-${idx}"))
+        if args.len() > 0u64 {
+            call_kids.push(zrowui_ui.text<Msg>(args, zrowui_ui.Style.new().mono().font_size(sz).color(arg_ink).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)).with_key("t-${idx}").with_test_id("line-${idx}"))
+        } else {
+            call_kids.push(zrowui_ui.spacer<Msg>(1.0f32))
+        }
+        kids.push(zrowui_ui.row<Msg>(zrowui_ui.Style.new().flex_row().gap(0.0f32).align_items(.Start).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32), move call_kids).with_key("c-${idx}"))
+    } else {
+        let cs = zrowui_ui.Style.new().mono().font_size(sz).color(content_color(kind.clone())).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
+        kids.push(zrowui_ui.text<Msg>(main_text, cs).with_key("t-${idx}").with_test_id("line-${idx}"))
+    }
+    if dur.len() > 0u64 {
+        kids.push(zrowui_ui.text<Msg>(dur, zrowui_ui.Style.new().mono().font_size(sz).color(c_muted()).no_wrap().flex_shrink(0.0f32)).with_key("d-${idx}"))
+    }
+    let pad_top = pad_top_for(kind.clone(), prev, idx)
+    let pad_left = if kind == "nested" || kind == "output" { 14.0f32 } else { 0.0f32 }
     let row = zrowui_ui.row<Msg>(
         zrowui_ui.Style.new().flex_row().gap(6.0f32).align_items(.Start).padding_top(pad_top).padding_left(pad_left),
-        [
-            zrowui_ui.text<Msg>(ln.marker.clone(), ms).with_key("m-${idx}"),
-            zrowui_ui.text<Msg>(shown, cs2).with_key("t-${idx}").with_test_id("line-${idx}"),
-        ],
+        move kids,
     ).with_key("r-${idx}")
         .with_transition(m_out(200u16).only(zrowui_engine.MOTION_LOOK))
         .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, 6.0f32))
@@ -1036,8 +1104,9 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         let rows: Vec<zrowui_ui.View<Msg>> = []
         for i in 0u64..s.lines.len() {
             let kind = s.lines[i].kind.clone()
+            let prev = if i > 0u64 { s.lines[i - 1u64].kind.clone() } else { "".clone() }
             let highlightable = kind != "meta" && s.lines[i].text.len() > 0u64
-            rows.push(line_view(s.lines[i].clone(), i, i == s.newest && highlightable))
+            rows.push(line_view(s.lines[i].clone(), i, i == s.newest && highlightable, prev))
         }
         let fade = zrowui_core_tree.EdgeFade { start: 0.0f32, end: 0.0f32, top: 0.0f32, bottom: 6.0f32 }
         let area_style = zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32)
