@@ -147,6 +147,7 @@ Lock {
       name: "zrowui_engine"
       url: "https://github.com/StringNick/zrowui.git"
       version: "0.3.1"
+      ref: "refs/tags/latest"
       commit: "917dfc43fad26faa57d42675133371d3d4b6678d"
       hash: "blake3:45b31e4e8710cf0497cc04c26ccc575f971befe86e1898d88fdcfb315c45bebf"
       path: "pkg/engine"

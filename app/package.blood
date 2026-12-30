@@ -30,5 +30,10 @@ Package {
             source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "latest", path: "pkg/core_tree" }
             allow_ffi: true
         }
+        Dep {
+            name: "zrowui_engine"
+            source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "latest", path: "pkg/engine" }
+            caps: [.Fs, .Random], allow_ffi: true
+        }
     ]
 }

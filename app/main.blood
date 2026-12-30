@@ -675,6 +675,20 @@ fn c_run() -> zrowui_core_tree.Color { zrowui_ui.hex(0x46688Au32) }
 fn c_warn() -> zrowui_core_tree.Color { zrowui_ui.hex(0x8A6638u32) }
 fn c_err() -> zrowui_core_tree.Color { zrowui_ui.hex(0xA24E3Eu32) }
 
+// ---------- motion tokens (oil-motion-effect: spring.mjs --tokens --format css) ----------
+// ease-out cubic-bezier(0.23, 1, 0.32, 1): enters and state changes.
+fn m_out(ms: u16) -> zrowui_engine.Transition {
+    zrowui_engine.Transition.bezier(ms, 0.23f32, 1.0f32, 0.32f32, 1.0f32)
+}
+// ease-exit cubic-bezier(0.55, 0, 1, 0.45): leaves, about 65% of the enter duration.
+fn m_exit(ms: u16) -> zrowui_engine.Transition {
+    zrowui_engine.Transition.bezier(ms, 0.55f32, 0.0f32, 1.0f32, 0.45f32)
+}
+// snap spring: 229ms, no overshoot — controls and selection.
+fn m_snap() -> zrowui_engine.Transition {
+    zrowui_engine.Transition.spring(229u32, 0.0f32)
+}
+
 fn status_color(st: str) -> zrowui_core_tree.Color {
     if st == "error" { c_err() }
     else if st == "stopping" || st == "stopped" { c_warn() }
@@ -723,6 +737,8 @@ fn line_view(ln: Line, idx: u64) -> zrowui_ui.View<Msg> {
             zrowui_ui.text<Msg>(shown, cs).with_key("t-${idx}").with_test_id("line-${idx}"),
         ],
     ).with_key("r-${idx}")
+        .with_transition(m_out(180u16).only(zrowui_engine.MOTION_LOOK))
+        .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, 4.0f32))
 }
 
 fn current_title(s: State) -> str {
@@ -743,8 +759,12 @@ fn empty_view(s: State) -> zrowui_ui.View<Msg> {
     zrowui_ui.col<Msg>(
         zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32).justify_content(.Center).align_items(.Center).gap(10.0f32).padding(24.0f32),
         [
-            zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(18.0f32).bold().color(c_ink())).with_test_id("empty-title"),
-            zrowui_ui.text<Msg>(sub, zrowui_ui.Style.new().mono().font_size(13.0f32).color(c_ink2())).with_test_id("empty-hint"),
+            zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().mono().font_size(18.0f32).bold().color(c_ink())).with_test_id("empty-title")
+                .with_transition(m_out(220u16))
+                .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, 6.0f32)),
+            zrowui_ui.text<Msg>(sub, zrowui_ui.Style.new().mono().font_size(13.0f32).color(c_ink2())).with_test_id("empty-hint")
+                .with_transition(m_out(220u16))
+                .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, 6.0f32).nested().after(70u16)),
         ],
     )
 }
@@ -757,9 +777,11 @@ fn glass_pill(label: str, move msg: Msg, id: str, tint: zrowui_core_tree.Color, 
         .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 200u8))
         .shadow(0.0f32, 2.0f32, 6.0f32, 0.0f32, zrowui_ui.rgba(110u8, 90u8, 60u8, 26u8))
         .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 60u8))
+        .pressed(zrowui_ui.StateOverride.empty().alpha(0.86f32).bg(zrowui_ui.rgba(120u8, 96u8, 60u8, 30u8)))
     zrowui_ui.box_view<Msg>(look, [
         zrowui_ui.text<Msg>(label, zrowui_ui.Style.new().mono().font_size(12.5f32).bold().color(ink)),
     ]).with_test_id(id).on_click(msg)
+        .with_press_transition(zrowui_engine.Transition.none(), m_out(200u16))
 }
 
 fn send_button(s: State) -> zrowui_ui.View<Msg> {
@@ -840,9 +862,11 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
             .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 110u8)).backdrop_blur(14.0f32).backdrop_saturate(1.15f32)
             .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 190u8))
             .shadow(0.0f32, 1.0f32, 4.0f32, 0.0f32, zrowui_ui.rgba(110u8, 90u8, 60u8, 22u8))
-            .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 170u8)),
+            .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 170u8))
+            .pressed(zrowui_ui.StateOverride.empty().alpha(0.82f32)),
         [zrowui_ui.text<Msg>("＋ 新会话", zrowui_ui.Style.new().mono().font_size(12.5f32).bold().color(c_ink2()))],
     ).with_key("new-btn").with_test_id("new-session").on_click(.NewSession)
+        .with_press_transition(zrowui_engine.Transition.none(), m_out(180u16))
     side_rows.push(new_btn)
     if s.sessions.len() == 0u64 {
         side_rows.push(zrowui_ui.text<Msg>("暂无历史会话", zrowui_ui.Style.new().mono().font_size(11.0f32).color(c_muted())).with_key("no-sess"))
@@ -872,7 +896,8 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
             zrowui_ui.col<Msg>(row_style, [
                 zrowui_ui.text<Msg>(shown_title, title_style).with_key("st-${i}"),
                 zrowui_ui.text<Msg>("${std.text.show(row.messages)} 条消息", meta_style).with_key("sm-${i}"),
-            ]).with_key("row-${row.id}").with_test_id("session-${row.id}").on_click(.Open(row.id.clone())),
+            ]).with_key("row-${row.id}").with_test_id("session-${row.id}").on_click(.Open(row.id.clone()))
+                .with_transition(m_snap().only(zrowui_engine.MOTION_LOOK)),
         )
     }
     let side = zrowui_ui.scroll_area<Msg>(
@@ -930,7 +955,10 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
                 .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 200u8))
                 .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 70u8)),
             [zrowui_ui.text<Msg>("■ 停止", zrowui_ui.Style.new().mono().font_size(11.5f32).bold().color(zrowui_ui.hex(0x7E4335u32)))],
-        ).with_key("stop-chip").with_test_id("stop").on_click(.Stop))
+        ).with_key("stop-chip").with_test_id("stop").on_click(.Stop)
+            .with_transition(m_out(180u16))
+            .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.96f32))
+            .with_exit(zrowui_engine.ExitMotion.fade(m_exit(110u16)).to_scale(0.97f32)))
     }
     let composer_box = zrowui_ui.row<Msg>(
         zrowui_ui.Style.new().flex_row().gap(8.0f32).align_items(.Center)
@@ -944,9 +972,11 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
     let foot_font = if narrow { 11.0f32 } else { 11.5f32 }
     let model_chip = zrowui_ui.box_view<Msg>(
         zrowui_ui.Style.new().flex_row().align_items(.Center).padding_xy(10.0f32, 4.0f32).border_radius(8.0f32)
-            .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 110u8)),
+            .hover_bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 110u8))
+            .pressed(zrowui_ui.StateOverride.empty().alpha(0.8f32)),
         [zrowui_ui.text<Msg>("◈ ${model_label} ▾", zrowui_ui.Style.new().mono().font_size(foot_font).color(c_ink2()).no_wrap())],
     ).with_test_id("model-select").on_click(.ToggleModel)
+        .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
     let ctx_text = if s.ctx_window > 0u64 {
         "上下文 ${fmt_k(s.ctx_tokens)}/${fmt_k(s.ctx_window)}".clone()
     } else if s.ctx_tokens > 0u64 {
@@ -962,7 +992,24 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
     } else {
         "${ctx_text} · ${speed_text}".clone()
     }
-    let stats = zrowui_ui.text<Msg>(stats_text, zrowui_ui.Style.new().mono().font_size(foot_font).color(c_muted()).no_wrap()).with_test_id("stats")
+    let stats: zrowui_ui.View<Msg> = if s.running {
+        let breath = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().size(6.0f32, 6.0f32).border_radius(3.0f32).background_color(c_run()).flex_shrink(0.0f32),
+            [],
+        ).with_key("run-dot").with_keyframes(
+            zrowui_ui.Keyframes.new(1100u32).easing(.EaseInOut).repeat(.Infinite)
+                .stop(zrowui_ui.KeyframeStop.at(0.0f32).opacity(0.32f32))
+                .stop(zrowui_ui.KeyframeStop.at(0.5f32).opacity(1.0f32))
+                .stop(zrowui_ui.KeyframeStop.at(1.0f32).opacity(0.32f32)),
+        )
+        let run_text = if s.ctx_tokens > 0u64 { "运行中 · ${ctx_text}" } else { "运行中…" }
+        zrowui_ui.row<Msg>(
+            zrowui_ui.Style.new().flex_row().align_items(.Center).gap(6.0f32),
+            [breath, zrowui_ui.text<Msg>(run_text, zrowui_ui.Style.new().mono().font_size(foot_font).color(c_muted()).no_wrap())],
+        ).with_key("run-stats").with_test_id("stats")
+    } else {
+        zrowui_ui.text<Msg>(stats_text, zrowui_ui.Style.new().mono().font_size(foot_font).color(c_muted()).no_wrap()).with_test_id("stats")
+    }
     let foot_gap = if narrow { 4.0f32 } else { 8.0f32 }
     let footer = zrowui_ui.row<Msg>(
         zrowui_ui.Style.new().flex_row().padding_top(8.0f32).padding_bottom(12.0f32).padding_left(14.0f32).padding_right(22.0f32).align_items(.Center).gap(foot_gap),
@@ -993,7 +1040,9 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
             opts.push(zrowui_ui.box_view<Msg>(os, [
                 zrowui_ui.text<Msg>(mark, mark_style),
                 opt_text,
-            ]).with_key("mo-${i}").with_test_id("model-opt-${i}").on_click(.PickModel(m.id.clone())))
+            ]).with_key("mo-${i}").with_test_id("model-opt-${i}").on_click(.PickModel(m.id.clone()))
+                .with_transition(m_out(160u16))
+                .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, 3.0f32).nested().after(28u16 * i.to_u16())))
         }
         lower_kids.push(zrowui_ui.col<Msg>(
             zrowui_ui.Style.new().flex_col().gap(2.0f32).padding(6.0f32).border_radius(12.0f32)
@@ -1002,7 +1051,10 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
                 .border(1.0f32, zrowui_ui.rgba(150u8, 125u8, 90u8, 70u8))
                 .shadow(0.0f32, 6.0f32, 18.0f32, 0.0f32, zrowui_ui.rgba(96u8, 80u8, 55u8, 46u8)),
             move opts,
-        ).with_key("model-menu").with_test_id("model-menu"))
+        ).with_key("model-menu").with_test_id("model-menu")
+            .with_transition(m_out(190u16))
+            .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.96f32).from_offset(0.0f32, 6.0f32))
+            .with_exit(zrowui_engine.ExitMotion.fade(m_exit(120u16)).to_scale(0.97f32)))
     }
     lower_kids.push(composer_box)
     lower_kids.push(footer)
