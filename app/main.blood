@@ -907,8 +907,9 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         .with_press_transition(zrowui_engine.Transition.none(), m_out(180u16))
     side_rows.push(new_btn)
     if s.sessions.len() > 0u64 {
-        side_rows.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(1.0f32, 8.0f32), []).with_key("gap-btn-list"))
+        side_rows.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(1.0f32, 14.0f32), []).with_key("gap-btn-list"))
         side_rows.push(zrowui_ui.text<Msg>("会话", zrowui_ui.Style.new().font_size(11.0f32).color(c_muted()).letter_spacing(0.4f32)).with_key("sess-label"))
+        side_rows.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(1.0f32, 2.0f32), []).with_key("gap-label-list"))
     }
     if s.sessions.len() == 0u64 {
         side_rows.push(zrowui_ui.text<Msg>("暂无历史会话", zrowui_ui.Style.new().font_size(11.0f32).color(c_muted())).with_key("no-sess"))
@@ -918,30 +919,29 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         let selected = row.id == s.current
         let raw_title = if row.title.len() > 0u64 { row.title.clone() } else { "新会话".clone() }
         let shown_title = raw_title.clone()
-        let title_font = if narrow { 11.5f32 } else { 12.5f32 }
+        let title_font = if narrow { 12.0f32 } else { 13.0f32 }
         let title_style = if selected {
             zrowui_ui.Style.new().font_size(title_font).color(c_ink()).max_lines(1u32).ellipsis()
         } else {
             zrowui_ui.Style.new().font_size(title_font).color(c_ink2()).max_lines(1u32).ellipsis()
         }
-        let meta_style = zrowui_ui.Style.new().font_size(10.5f32).color(c_muted()).no_wrap()
-        let tile_bg = if selected { zrowui_ui.rgba(42u8, 36u8, 22u8, 235u8) } else { zrowui_ui.rgba(255u8, 255u8, 255u8, 190u8) }
-        let tile_edge = if selected { zrowui_ui.rgba(255u8, 255u8, 255u8, 90u8) } else { zrowui_ui.rgba(255u8, 255u8, 255u8, 220u8) }
+        let tile_bg = if selected { zrowui_ui.rgba(42u8, 36u8, 22u8, 238u8) } else { zrowui_ui.rgba(255u8, 255u8, 255u8, 200u8) }
+        let tile_edge = if selected { zrowui_ui.rgba(255u8, 255u8, 255u8, 96u8) } else { zrowui_ui.rgba(150u8, 130u8, 100u8, 52u8) }
         let tile_ink = if selected { zrowui_ui.hex(0xFCF6EAu32) } else { c_muted() }
         let tile = zrowui_ui.box_view<Msg>(
-            zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).size(19.0f32, 19.0f32).border_radius(6.0f32).flex_shrink(0.0f32)
+            zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).size(22.0f32, 22.0f32).border_radius(7.0f32).flex_shrink(0.0f32)
                 .background_color(tile_bg).backdrop_blur(10.0f32).backdrop_saturate(1.3f32).border(1.0f32, tile_edge)
                 .shadow(0.0f32, 1.0f32, 3.0f32, 0.0f32, zrowui_ui.rgba(96u8, 80u8, 55u8, 22u8)),
-            [zrowui_ui.text<Msg>("❯", zrowui_ui.Style.new().mono().font_size(10.0f32).color(tile_ink))],
+            [zrowui_ui.text<Msg>("❯_", zrowui_ui.Style.new().mono().font_size(9.0f32).color(tile_ink))],
         )
         let row_style = if selected {
-            zrowui_ui.Style.new().flex_row().align_items(.Center).gap(8.0f32).padding_xy(8.0f32, 6.0f32)
+            zrowui_ui.Style.new().flex_row().align_items(.Center).gap(10.0f32).padding_xy(9.0f32, 7.0f32)
                 .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 238u8)).backdrop_blur(20.0f32).backdrop_saturate(1.4f32)
                 .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 236u8)).border_radius(10.0f32)
                 .shadow(0.0f32, 1.0f32, 1.5f32, 0.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 150u8))
                 .shadow(0.0f32, 2.0f32, 9.0f32, 0.0f32, zrowui_ui.rgba(96u8, 80u8, 55u8, 26u8))
         } else {
-            zrowui_ui.Style.new().flex_row().align_items(.Center).gap(8.0f32).padding_xy(8.0f32, 6.0f32).border_radius(10.0f32)
+            zrowui_ui.Style.new().flex_row().align_items(.Center).gap(10.0f32).padding_xy(9.0f32, 7.0f32).border_radius(10.0f32)
                 .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8)).backdrop_blur(14.0f32).backdrop_saturate(1.3f32)
                 .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
                 .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 196u8)).border(zrowui_ui.rgba(255u8, 255u8, 255u8, 240u8)))
@@ -950,8 +950,6 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         let row_view = zrowui_ui.row<Msg>(row_style, [
             tile,
             zrowui_ui.text<Msg>(shown_title, title_style).with_key("st-${i}"),
-            zrowui_ui.spacer<Msg>(1.0f32),
-            zrowui_ui.text<Msg>("${std.text.show(row.messages)}", meta_style).with_key("sm-${i}"),
         ]).with_key("row-${row.id}").with_test_id("session-${row.id}").on_click(.Open(row.id.clone()))
             .with_transition(m_snap().only(zrowui_engine.MOTION_LOOK))
         if selected {
@@ -965,7 +963,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         }
     }
     let side = zrowui_ui.scroll_area<Msg>(
-        zrowui_ui.Style.new().flex_col().width(side_w).padding_left(14.0f32).padding_right(10.0f32).padding_top(46.0f32).padding_bottom(12.0f32).gap(4.0f32)
+        zrowui_ui.Style.new().flex_col().width(side_w).padding_left(14.0f32).padding_right(10.0f32).padding_top(46.0f32).padding_bottom(12.0f32).gap(6.0f32)
             .background_color(zrowui_ui.hex(0xFCF9F2u32)),
         move side_rows,
     )
