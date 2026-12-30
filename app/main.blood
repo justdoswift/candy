@@ -1008,10 +1008,10 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
     stage_rows.push(lower_box)
     let stage = zrowui_ui.col<Msg>(
         zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32)
-            .width_pct(100.0f32).max_width(920.0f32).padding_left(if narrow { 16.0f32 } else { 24.0f32 }).padding_right(if narrow { 16.0f32 } else { 24.0f32 }),
+            .width_pct(100.0f32).padding_left(if narrow { 16.0f32 } else { 24.0f32 }).padding_right(if narrow { 16.0f32 } else { 24.0f32 }),
         move stage_rows,
     )
-    let panel_style = zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32).min_height(0.0f32).align_items(.Center)
+    let panel_style = zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32).min_height(0.0f32).align_items(.Start)
         .background_color(zrowui_ui.hex(0xFCF6EAu32))
         .border_radius(14.0f32)
         .border(1.0f32, zrowui_ui.rgba(255u8, 252u8, 244u8, 190u8))
