@@ -740,7 +740,8 @@ fn content_color(kind: str) -> zrowui_core_tree.Color {
     else if kind == "tool" { c_ink2() }
     else if kind == "tool_active" { c_run() }
     else if kind == "error" { c_err() }
-    else if kind == "output" || kind == "hint" { c_ink2() }
+    else if kind == "output" { c_muted() }
+    else if kind == "hint" { c_ink2() }
     else { c_muted() }
 }
 
@@ -749,7 +750,6 @@ fn marker_color(kind: str) -> zrowui_core_tree.Color {
     else if kind == "tool_active" { c_run() }
     else if kind == "error" { c_err() }
     else if kind == "tool" { c_ink2() }
-    else if kind == "output" { zrowui_ui.rgba(120u8, 100u8, 70u8, 120u8) }
     else { c_muted() }
 }
 
@@ -802,6 +802,35 @@ fn pad_top_for(kind: str, prev: str, idx: u64) -> f32 {
 fn line_view(ln: Line, idx: u64, fresh: bool, prev: str) -> zrowui_ui.View<Msg> {
     let kind = ln.kind.clone()
     let sz = size_of(kind.clone())
+    let pad_top = pad_top_for(kind.clone(), prev, idx)
+    if kind == "user" {
+        // fx-style message card: a rail on the left and a faint tinted fill behind the text.
+        let rail = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().width(3.0f32).border_radius(1.5f32).background_color(c_accent()).flex_shrink(0.0f32),
+            [],
+        ).with_key("u-rail-${idx}")
+        let body = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().flex_row().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
+                .padding_xy(12.0f32, 8.0f32).border_radius(8.0f32)
+                .background_color(zrowui_ui.rgba(42u8, 36u8, 22u8, 14u8)),
+            [zrowui_ui.text<Msg>(ln.text.clone(), zrowui_ui.Style.new().mono().font_size(sz).color(c_ink()).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)).with_key("t-${idx}").with_test_id("line-${idx}")],
+        ).with_key("u-body-${idx}")
+        let card = zrowui_ui.row<Msg>(
+            zrowui_ui.Style.new().flex_row().gap(8.0f32).align_items(.Stretch).padding_top(pad_top),
+            [rail, body],
+        ).with_key("r-${idx}")
+            .with_transition(m_out(200u16).only(zrowui_engine.MOTION_LOOK))
+            .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, 6.0f32))
+        return if fresh {
+            card.with_keyframes(
+                zrowui_ui.Keyframes.new(600u32).easing(.EaseOut)
+                    .stop(zrowui_ui.KeyframeStop.at(0.0f32).bg(zrowui_ui.rgba(138u8, 106u8, 62u8, 34u8)))
+                    .stop(zrowui_ui.KeyframeStop.at(0.2f32).bg(zrowui_ui.rgba(138u8, 106u8, 62u8, 34u8)))
+                    .stop(zrowui_ui.KeyframeStop.at(0.46f32).bg(zrowui_ui.rgba(138u8, 106u8, 62u8, 0u8)))
+                    .stop(zrowui_ui.KeyframeStop.at(1.0f32).bg(zrowui_ui.rgba(138u8, 106u8, 62u8, 0u8))),
+            )
+        } else { card }
+    }
     let ms = zrowui_ui.Style.new().mono().font_size(sz).color(marker_color(kind.clone())).width(18.0f32).flex_shrink(0.0f32)
     let kids: Vec<zrowui_ui.View<Msg>> = []
     kids.push(zrowui_ui.text<Msg>(ln.marker.clone(), ms).with_key("m-${idx}"))
@@ -820,8 +849,9 @@ fn line_view(ln: Line, idx: u64, fresh: bool, prev: str) -> zrowui_ui.View<Msg> 
         let arg_ink = if kind == "nested" { c_muted() } else { c_ink2() }
         let call_kids: Vec<zrowui_ui.View<Msg>> = []
         call_kids.push(zrowui_ui.text<Msg>(name, zrowui_ui.Style.new().mono().font_size(sz).color(name_ink).flex_shrink(0.0f32)).with_key("n-${idx}"))
-        if args.len() > 0u64 {
-            call_kids.push(zrowui_ui.text<Msg>(args, zrowui_ui.Style.new().mono().font_size(sz).color(arg_ink).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)).with_key("t-${idx}").with_test_id("line-${idx}"))
+        let tail = if dur.len() > 0u64 { "${args} · ${dur}".clone() } else { args.clone() }
+        if tail.len() > 0u64 {
+            call_kids.push(zrowui_ui.text<Msg>(tail, zrowui_ui.Style.new().mono().font_size(sz).color(arg_ink).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)).with_key("t-${idx}").with_test_id("line-${idx}"))
         } else {
             call_kids.push(zrowui_ui.spacer<Msg>(1.0f32))
         }
@@ -830,11 +860,7 @@ fn line_view(ln: Line, idx: u64, fresh: bool, prev: str) -> zrowui_ui.View<Msg> 
         let cs = zrowui_ui.Style.new().mono().font_size(sz).color(content_color(kind.clone())).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
         kids.push(zrowui_ui.text<Msg>(main_text, cs).with_key("t-${idx}").with_test_id("line-${idx}"))
     }
-    if dur.len() > 0u64 {
-        kids.push(zrowui_ui.text<Msg>(dur, zrowui_ui.Style.new().mono().font_size(sz).color(c_muted()).no_wrap().flex_shrink(0.0f32)).with_key("d-${idx}"))
-    }
-    let pad_top = pad_top_for(kind.clone(), prev, idx)
-    let pad_left = if kind == "nested" || kind == "output" { 14.0f32 } else { 0.0f32 }
+    let pad_left = if kind == "nested" { 14.0f32 } else { 0.0f32 }
     let row = zrowui_ui.row<Msg>(
         zrowui_ui.Style.new().flex_row().gap(6.0f32).align_items(.Start).padding_top(pad_top).padding_left(pad_left),
         move kids,
