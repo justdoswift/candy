@@ -2,6 +2,7 @@
 
 ## 0.0.3
 
+- 开发工具链升级到 Blood 0.0.28（zrowui 同步到 0.3.1），按 0.0.27/0.0.28 迁移说明更新 Grant 的 source、显式提供 tls.Unaudited。
 - 升级内置 sweetest 到 0.0.3（上下文压缩阈值提到 200k、保留最近 16 条工具结果，单次阻塞等待提示，进度提醒可关闭，max_turns 60）。
 - 内置 sweetest 仍以 `serve --stdio` 协议作为默认运行时。
 
