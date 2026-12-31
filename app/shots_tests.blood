@@ -128,6 +128,15 @@ test "render polish evidence states" {
         cs.mount(view_main(col))
         let _ = cs.step_frame()?
         cs.save_png("${dir}/11-side-collapsed.png")?
+
+        // 12: hover the new-session icon — disc appears only on hover.
+        let hs = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
+        defer hs.close()
+        hs.mount(view_main(sample_state()))
+        let _ = hs.step_frame()?
+        let _ = hs.hover_test_id("new-session")
+        let _ = hs.step_frame()?
+        hs.save_png("${dir}/12-hover-icon.png")?
         assert true
     }
 }

@@ -107,14 +107,14 @@ test "view mounts composer, sessions and transcript" {
     }
 }
 
-test "empty state guides the next step" {
+test "empty state leaves only the composer" {
     provide { zrowui_ui.Headless, std.sys.Host } {
         let sess = zrowui_ui.AppSession.new<Msg>(app_config("Candy empty", 1080u32, 720u32))?
         defer sess.close()
         sess.mount(view_main(empty_state()))
         let _ = sess.step_frame()?
-        assert sess.box_of_test_id("empty-title") is .Some
-        assert sess.box_of_test_id("empty-hint") is .Some
+        assert sess.box_of_test_id("empty-space") is .Some
+        assert sess.box_of_test_id("empty-title") is .None
         assert sess.box_of_test_id("composer") is .Some
         std.sys.Fs.make_dir_all("/tmp/candy-test-shots")?
         sess.save_png("/tmp/candy-test-shots/empty.png")?
