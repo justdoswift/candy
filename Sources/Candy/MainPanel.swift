@@ -8,6 +8,7 @@ struct MainPanel: View {
     @State private var publishMessage: String?
     @State private var publishing = false
     @State private var hoverPublish = false
+    @State private var composerHeight: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
@@ -17,19 +18,27 @@ struct MainPanel: View {
                     .padding(.top, 2)
                     .padding(.leading, store.state.sideCollapsed ? 134 : (narrow ? 17 : 21))
                     .padding(.trailing, narrow ? 17 : 21)
-                VStack(spacing: 0) {
-                    // Transcript spans the full panel width (it may extend past
-                    // the centered composer); only the composer is capped at 840.
-                    TranscriptView(store: store)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.horizontal, narrow ? 16 : 24)
-
-                    ComposerView(store: store, narrow: narrow)
-                        .frame(maxWidth: 840)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, narrow ? 16 : 24)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                // Transcript fills the whole panel height; the composer floats
+                // above it (centered, 840 wide) so scrolled content passes behind
+                // the card and stays visible on both sides of it.
+                TranscriptView(store: store, bottomInset: SnapshotContext.isRendering ? 96 : composerHeight)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, narrow ? 16 : 24)
+                    .simultaneousGesture(TapGesture().onEnded {
+                        if store.state.modelMenu { store.state.modelMenu = false }
+                    })
+                    .overlay(alignment: .bottom) {
+                        ComposerView(store: store, narrow: narrow)
+                            .frame(maxWidth: 840)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, narrow ? 16 : 24)
+                            .background(
+                                GeometryReader { g in
+                                    Color.clear.preference(key: ComposerHeightKey.self, value: g.size.height)
+                                }
+                            )
+                    }
+                    .onPreferenceChange(ComposerHeightKey.self) { composerHeight = $0 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

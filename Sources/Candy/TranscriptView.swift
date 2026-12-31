@@ -3,6 +3,7 @@ import CandyKit
 
 struct TranscriptView: View {
     @ObservedObject var store: AppStore
+    var bottomInset: CGFloat = 0
     @EnvironmentObject private var themes: ThemeController
 
     @ViewBuilder private var content: some View {
@@ -19,7 +20,7 @@ struct TranscriptView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 28)
-            .padding(.bottom, 16)
+            .padding(.bottom, 16 + bottomInset)
         }
     }
 

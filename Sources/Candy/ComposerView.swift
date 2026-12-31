@@ -63,7 +63,10 @@ struct ComposerView: View {
                 // focuses the text field; buttons and menus keep their own hits.
                 Color.clear
                     .contentShape(Rectangle())
-                    .onTapGesture { focused = true }
+                    .onTapGesture {
+                        store.state.modelMenu = false
+                        focused = true
+                    }
             )
             .modifier(GlassSurface(radius: 20))
             .modifier(FileDropModifier { urls in
@@ -237,9 +240,25 @@ struct ComposerView: View {
         focused = true
     }
 
+    /// Exact menu height for n rows (row 26, spacing 2, outer padding 6).
+    static func menuHeight(rows: Int) -> CGFloat {
+        let n = CGFloat(max(1, rows))
+        return 12 + n * 26 + (n - 1) * 2
+    }
+
     private var toolbar: some View {
         HStack(spacing: 6) {
             modelChip
+                .overlay(alignment: .topLeading) {
+                    if store.state.modelMenu {
+                        // Anchored directly above the chip; height is deterministic.
+                        ComposerView.modelMenu(store, hoveredModelRow: $hoveredModelRow)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .offset(x: -6, y: -(ComposerView.menuHeight(rows: store.state.models.count) + 8))
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
+                            .zIndex(5)
+                    }
+                }
             contextRing
             speedBadge
             Spacer(minLength: 8)
@@ -272,11 +291,6 @@ struct ComposerView: View {
         }
         .buttonStyle(.plain)
         .onHover { hoverModel = $0 }
-        .background(
-            GeometryReader { g in
-                Color.clear.preference(key: ModelChipFrameKey.self, value: g.frame(in: .named("root")))
-            }
-        )
     }
 
     /// In-window model menu (no system popover material), anchored above the
@@ -298,7 +312,7 @@ struct ComposerView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
+                    .frame(height: 26)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(ModelRowSurface(selected: m.id == store.state.model, hovered: hoveredModelRow.wrappedValue == m.id))
                     .contentShape(Rectangle())
@@ -593,14 +607,9 @@ struct TodoPanel: View {
     }
 }
 
-/// Frame of the model chip in the root coordinate space (anchors the menu).
-struct ModelChipFrameKey: PreferenceKey {
-    static let defaultValue: CGRect = .zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
-}
-
-/// Size of the model menu content so RootView can place it above the chip.
-struct ModelMenuSizeKey: PreferenceKey {
-    static let defaultValue: CGSize = .zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+/// Measured height of the floating composer so the transcript can scroll its
+/// last message above it.
+struct ComposerHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }

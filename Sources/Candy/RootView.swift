@@ -6,9 +6,6 @@ struct RootView: View {
     @ObservedObject var store: AppStore
     @ObservedObject var themes: ThemeController
     @StateObject private var tooltip = TooltipModel()
-    @State private var hoveredModelRow: String?
-    @State private var modelChipFrame: CGRect = .zero
-    @State private var modelMenuSize: CGSize = .zero
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -38,31 +35,6 @@ struct RootView: View {
                 UpdateConfirmDialog(store: store, info: ready.info)
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
             }
-            if store.state.modelMenu {
-                // Click-away catcher; sits under the menu so rows stay clickable.
-                Color.black.opacity(0.001)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { store.state.modelMenu = false }
-                    .zIndex(3)
-                let snap = SnapshotContext.isRendering
-                let rows = CGFloat(max(1, store.state.models.count))
-                let menuH = snap ? 12 + rows * 26 + (rows - 1) * 2 : modelMenuSize.height
-                let chipX = snap ? 264 : modelChipFrame.minX
-                let chipY = snap ? 662 : modelChipFrame.minY
-                ComposerView.modelMenu(store, hoveredModelRow: $hoveredModelRow)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .background(
-                        GeometryReader { g in
-                            Color.clear.preference(key: ModelMenuSizeKey.self, value: g.size)
-                        }
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .offset(x: max(8, chipX - 6), y: max(8, chipY - 8 - menuH))
-                    .opacity(snap || modelMenuSize.height > 0 ? 1 : 0)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
-                    .zIndex(4)
-            }
             TooltipOverlay()
                 .environmentObject(tooltip)
         }
@@ -73,13 +45,18 @@ struct RootView: View {
         .environment(\.colorScheme, themes.current.dark ? .dark : .light)
         .ignoresSafeArea(.container, edges: .all)
         .coordinateSpace(name: "root")
-        .onPreferenceChange(ModelChipFrameKey.self) { modelChipFrame = $0 }
-        .onPreferenceChange(ModelMenuSizeKey.self) { modelMenuSize = $0 }
         .background(WindowConfigurator(background: NSColor(Theme.bg), isDark: themes.current.dark))
         .environmentObject(tooltip)
         .environmentObject(themes)
         .animation(.easeOut(duration: 0.2), value: store.state.sideCollapsed)
-        .onKeyPress(.escape) { store.stop(); return .handled }
+        .onKeyPress(.escape) {
+            if store.state.modelMenu {
+                store.state.modelMenu = false
+            } else {
+                store.stop()
+            }
+            return .handled
+        }
     }
 }
 
