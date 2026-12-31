@@ -39,6 +39,11 @@ struct TranscriptView: View {
                             .background(GeometryReader { g in
                                 Color.clear.preference(key: TranscriptHeightKey.self, value: g.size.height)
                             })
+                        // Scroll anchor at the very end of the padded content so
+                        // scrolling to bottom clears the floating composer.
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.bottomAnchorID)
                     }
                 }
                 // Anchor at the bottom from the very first layout pass so the
@@ -72,14 +77,16 @@ struct TranscriptView: View {
         }
     }
 
+    static let bottomAnchorID = "transcript-bottom"
+
     private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool) {
-        guard let last = store.state.lines.last else { return }
+        guard !store.state.lines.isEmpty else { return }
         if animated {
-            withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(last.id, anchor: .bottom) }
+            withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
         } else {
             var tx = Transaction()
             tx.disablesAnimations = true
-            withTransaction(tx) { proxy.scrollTo(last.id, anchor: .bottom) }
+            withTransaction(tx) { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
         }
     }
 }
