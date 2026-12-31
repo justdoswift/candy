@@ -45,6 +45,9 @@ struct SidebarView: View {
             }
             HStack(spacing: 6) {
                 IconButton(symbol: "gearshape", help: "设置") { store.openSettings(.theme) }
+                IconButton(symbol: "gauge.with.dots.needle.33percent", help: "资源占用") {
+                    withAnimation(.easeOut(duration: 0.18)) { store.toggleResources() }
+                }
                 if let ready = store.readyUpdate {
                     Button {
                         withAnimation(.easeOut(duration: 0.18)) { store.state.updateDialogOpen = true }

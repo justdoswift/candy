@@ -10,6 +10,8 @@ struct ComposerView: View {
     @State private var hoverAttach = false
     @State private var hoveredModelRow: String?
     @State private var keyMonitor: Any?
+    @State private var mouseMonitor: Any?
+    @State private var menuHovering = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -83,6 +85,8 @@ struct ComposerView: View {
         .onDisappear {
             if let m = keyMonitor { NSEvent.removeMonitor(m) }
             keyMonitor = nil
+            if let m = mouseMonitor { NSEvent.removeMonitor(m) }
+            mouseMonitor = nil
         }
         .onChange(of: store.state.attachRequest) { _, _ in pickFiles() }
     }
@@ -95,6 +99,13 @@ struct ComposerView: View {
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "v" {
                 if pasteClipboardAttachments() { return nil }
+            }
+            return event
+        }
+        // Any click outside the open model menu closes it.
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            if store.state.modelMenu, !menuHovering {
+                store.state.modelMenu = false
             }
             return event
         }
@@ -255,6 +266,7 @@ struct ComposerView: View {
                         ComposerView.modelMenu(store, hoveredModelRow: $hoveredModelRow)
                             .fixedSize(horizontal: false, vertical: true)
                             .offset(x: -6, y: -(ComposerView.menuHeight(rows: store.state.models.count) + 8))
+                            .onHover { menuHovering = $0 }
                             .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
                             .zIndex(5)
                     }

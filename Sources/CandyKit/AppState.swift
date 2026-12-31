@@ -52,6 +52,7 @@ public struct AppState: Sendable {
     public var models: [ModelRow] = []
     public var model: String = ""
     public var modelMenu: Bool = false
+    public var resourceOpen: Bool = false
     public var repo: String = ""
     /// Current git branch of cwd (shown in the header chip).
     public var branch: String = ""

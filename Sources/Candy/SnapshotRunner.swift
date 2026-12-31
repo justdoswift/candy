@@ -131,6 +131,8 @@ enum SnapshotRunner {
             SnapshotContext.debugTooltip = ("选择模型", CGRect(x: 264, y: 662, width: 176.5, height: 24))
         case "menu":
             s.modelMenu = true
+        case "resources":
+            s.resourceOpen = true
             s.models = [
                 ModelRow(id: "vercel/deepseek/deepseek-v4.1-flash-1214", context: 1000000),
                 ModelRow(id: "vercel/deepseek/deepseek-v4.1-flash-1214-fast", context: 1000000),
@@ -166,6 +168,16 @@ enum SnapshotRunner {
         let client = KiwiClient(binary: "/usr/bin/false")
         let store = AppStore(client: client)
         store.state = state
+        if scenario == "resources" {
+            store.resourceSnapshot = ResourceSnapshot(
+                totalMemoryBytes: 218 * 1024 * 1024,
+                totalCPUPercent: 3.4,
+                rows: [
+                    ResourceRow(id: "app", name: "Candy", role: "APP", pid: 73415, memoryBytes: 142 * 1024 * 1024, cpuPercent: 1.8),
+                    ResourceRow(id: "kiwi", name: "kiwi", role: "CLI", pid: 73420, memoryBytes: 76 * 1024 * 1024, cpuPercent: 1.6),
+                ]
+            )
+        }
         if scenario == "update" || scenario == "updateconfirm" {
             let info = UpdateInfo(version: "0.0.5", downloadURL: URL(string: "https://example.com/Candy-0.0.5.zip")!, notes: "资源占用面板、设置页玻璃重做与更新检查。", assetName: "Candy-0.0.5.zip")
             store.updateStatus = .ready(info, URL(fileURLWithPath: "/tmp/Candy.app"))

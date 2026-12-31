@@ -12,6 +12,11 @@ public final class AppStore: ObservableObject {
     private var creatingProject: String = ""
     private var queuedImages: [String] = []
     private var stopRequested: Bool = false
+    @Published public var resourceSnapshot: ResourceSnapshot = .empty
+    private var resourceTask: Task<Void, Never>?
+    /// Loaded transcripts kept in memory so switching back is instant.
+    private var sessionCache: [String: [Line]] = [:]
+    private var loadingSession: String = ""
     @Published public var updateStatus: UpdateStatus = .idle
     /// Called when a run finishes with the session id, its title and the last
     /// assistant reply (used for the completion notification).
@@ -163,7 +168,11 @@ public final class AppStore: ObservableObject {
             state.current = first.id
             applyProject(for: first.id)
             let r2 = await client.call(Wire.requestLoad(id: 2, session: first.id))
-            if let obj = Wire.parse(r2) { state.lines = Wire.messages(fromResponse: obj); state.newAssistantLine = false }
+            if let obj = Wire.parse(r2) {
+                state.lines = Wire.messages(fromResponse: obj)
+                state.newAssistantLine = false
+                sessionCache[first.id] = state.lines
+            }
         }
         adoptOrphanSessions()
         state.status = .ready
@@ -286,10 +295,16 @@ public final class AppStore: ObservableObject {
         applyProject(for: id)
         state.todos = []
         state.attachments = []
-        state.lines = []
         state.newAssistantLine = false
         state.runHadTools = false
         state.newest = -1
+        loadingSession = id
+        if let cached = sessionCache[id] {
+            // Instant switch from cache; a background refresh keeps it fresh.
+            state.lines = cached
+        } else {
+            state.lines = []
+        }
         state.pending = .load
         let req = Wire.requestLoad(id: client.nextID(), session: id)
         let box = self
@@ -317,7 +332,31 @@ public final class AppStore: ObservableObject {
         state.thinkOther = 0
     }
 
+    public func toggleResources() {
+        state.resourceOpen.toggle()
+        state.settingsOpen = false
+        state.modelMenu = false
+        state.infoOpen = false
+        if state.resourceOpen {
+            resourceTask?.cancel()
+            resourceTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    let snap = await ResourceSampler.sample()
+                    guard let self, !Task.isCancelled else { break }
+                    self.resourceSnapshot = snap
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+            }
+        } else {
+            resourceTask?.cancel()
+            resourceTask = nil
+        }
+    }
+
     public func openSettings(_ tab: SettingsTab = .theme) {
+        state.resourceOpen = false
+        resourceTask?.cancel()
+        resourceTask = nil
         state.settingsOpen = true
         state.settingsTab = tab
         state.modelMenu = false
@@ -390,6 +429,7 @@ public final class AppStore: ObservableObject {
             state.newest = -1
         }
         SessionFiles.delete(id: id, env: env)
+        sessionCache.removeValue(forKey: id)
         saveMeta()
     }
 
@@ -520,12 +560,22 @@ public final class AppStore: ObservableObject {
                     state.lines.append(Line(kind: .error, marker: "!", text: "无法创建会话：\(TextUtil.clipPreview(emsg, max: 120))"))
                 }
             case .load:
-                if ok { state.lines = Wire.messages(fromResponse: obj); state.newest = -1; state.newAssistantLine = false }
+                if ok {
+                    let lines = Wire.messages(fromResponse: obj)
+                    let target = loadingSession
+                    sessionCache[target] = lines
+                    if state.current == target {
+                        state.lines = lines
+                        state.newest = -1
+                        state.newAssistantLine = false
+                    }
+                }
             case .send:
                 state.running = false
                 state.status = ok ? .ready : .error
                 state.activity = ""
                 state.runStartedAt = nil
+                sessionCache[state.current] = state.lines
                 if ok {
                     let reply = state.lines.last(where: { $0.kind == .assistant })?.text ?? ""
                     onRunFinished?(state.current, state.currentTitle, reply)
@@ -591,6 +641,7 @@ public final class AppStore: ObservableObject {
     /// Files a freshly created session (even with no messages yet) into the
     /// sidebar and persists its metadata so it survives refresh and relaunch.
     func registerNewSession(_ sid: String) {
+        if state.lines.isEmpty { sessionCache[sid] = [] }
         if !state.sessions.contains(where: { $0.id == sid }) {
             state.sessions.insert(SessionRow(id: sid, title: "", messages: 0), at: 0)
         }

@@ -58,7 +58,10 @@ private final class SendBox: @unchecked Sendable {
             buffer.removeSubrange(0...nl)
             if let s = String(data: lineData, encoding: .utf8), !s.isEmpty { out.append(s) }
         }
-        let isFinal = out.contains(where: { $0.contains("\"type\":\"response\"") })
+        // Real kiwi emits compact JSON, but tolerate whitespace too.
+        let isFinal = out.contains(where: { line in
+            line.contains("\"type\":\"response\"") || line.range(of: #"\"type\"\s*:\s*\"response\""#, options: .regularExpression) != nil
+        })
         if isFinal { finished = true }
         lines.append(contentsOf: out)
         lock.unlock()
@@ -73,7 +76,9 @@ private final class SendBox: @unchecked Sendable {
     }
 }
 
-/// Owns the kiwi serve --stdio subprocess: one request at a time, JSONL responses.
+/// Owns the kiwi serve --stdio subprocess. The process stays alive across
+/// requests (one request at a time) so startup and session switches do not pay
+/// for a fresh spawn each time; it is restarted after a cancel or a crash.
 public final class KiwiClient: @unchecked Sendable {
     public let binary: String
     public let env: [String: String]
@@ -81,13 +86,25 @@ public final class KiwiClient: @unchecked Sendable {
     public var cwd: String = ""
     private var nextRequestID: Int = 1
     private var process: Process?
+    private var processCwd: String?
+    private var inPipe: Pipe?
+    private var outPipe: Pipe?
+    private var readerBuffer = Data()
+    private var currentBox: SendBox?
+    private var readerClosed = false
+    private var pendingOut: [Data] = []
     private var cancelFlag = false
     private let lock = NSLock()
+    private let requestLock = NSLock()
 
     public init(binary: String, env: [String: String] = ProcessInfo.processInfo.environment, versionLabel: String = "kiwi 0.0.8") {
         self.binary = binary
         self.env = env
         self.versionLabel = versionLabel
+    }
+
+    deinit {
+        if let p = process, p.isRunning { p.terminate() }
     }
 
     public func nextID() -> Int {
@@ -121,7 +138,7 @@ public final class KiwiClient: @unchecked Sendable {
         p.environment = e
         p.standardOutput = Pipe()
         p.standardInput = Pipe()
-        p.standardError = Pipe()
+        p.standardError = FileHandle.nullDevice
         return p
     }
 
@@ -147,55 +164,155 @@ public final class KiwiClient: @unchecked Sendable {
         return lines.last ?? ""
     }
 
-    private func runBlocking(request: String, workdir: String, timeout: TimeInterval, onLine: (@Sendable (String) -> Void)?) -> [String] {
+    /// Returns a running process for workdir, spawning one if needed.
+    private func ensureProcess(workdir: String) -> Pipe? {
         lock.lock()
-        cancelFlag = false
+        if let p = process, p.isRunning, processCwd == workdir, let inP = inPipe {
+            lock.unlock()
+            return inP
+        }
+        let old = process
+        process = nil
+        inPipe = nil
+        outPipe = nil
+        processCwd = nil
+        readerBuffer = Data()
         lock.unlock()
+        if let old, old.isRunning {
+            old.terminate()
+            old.waitUntilExit()
+        }
         let p = makeProcess(workdir: workdir)
-        lock.lock()
-        process = p
-        lock.unlock()
-        guard let outPipe = p.standardOutput as? Pipe,
-              let inPipe = p.standardInput as? Pipe else { return [] }
-        let box = SendBox(onLine: onLine)
-        outPipe.fileHandleForReading.readabilityHandler = { handle in
+        guard let outP = p.standardOutput as? Pipe,
+              let inP = p.standardInput as? Pipe else { return nil }
+        outP.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let chunk = handle.availableData
             if chunk.isEmpty {
                 handle.readabilityHandler = nil
-                box.feed(nil)
+                self?.readerEOF()
                 return
             }
-            box.feed(chunk)
+            self?.readerData(chunk)
         }
         do {
             try p.run()
         } catch {
-            outPipe.fileHandleForReading.readabilityHandler = nil
-            lock.lock(); process = nil; lock.unlock()
-            return []
+            outP.fileHandleForReading.readabilityHandler = nil
+            return nil
         }
-        do {
-            try inPipe.fileHandleForWriting.write(contentsOf: Data((request + "\n").utf8))
-        } catch {
-            p.terminate()
-            outPipe.fileHandleForReading.readabilityHandler = nil
-            lock.lock(); process = nil; lock.unlock()
-            return []
+        lock.lock()
+        process = p
+        processCwd = workdir
+        inPipe = inP
+        outPipe = outP
+        readerBuffer = Data()
+        readerClosed = false
+        pendingOut.removeAll()
+        lock.unlock()
+        return inP
+    }
+
+    private func readerData(_ chunk: Data) {
+        var out: [Data] = []
+        lock.lock()
+        readerBuffer.append(chunk)
+        while let nl = readerBuffer.firstIndex(of: 10) {
+            let line = readerBuffer.subdata(in: 0..<nl)
+            readerBuffer.removeSubrange(0...nl)
+            if !line.isEmpty { out.append(line) }
         }
-        let completed = box.wait(timeout: timeout)
-        if !completed {
-            lock.lock(); cancelFlag = true; lock.unlock()
+        let box = currentBox
+        if box == nil {
+            // No request is waiting yet: keep the lines for the next box.
+            for line in out { var d = line; d.append(10); pendingOut.append(d) }
+            lock.unlock()
+            return
         }
-        outPipe.fileHandleForReading.readabilityHandler = nil
+        lock.unlock()
+        guard let box else { return }
+        for line in out {
+            var d = line
+            d.append(10)
+            box.feed(d)
+        }
+    }
+
+    private func readerEOF() {
+        lock.lock()
+        let box = currentBox
+        currentBox = nil
+        process = nil
+        inPipe = nil
+        outPipe = nil
+        processCwd = nil
+        readerClosed = true
+        lock.unlock()
+        box?.feed(nil)
+    }
+
+    private func terminateProcess() {
+        lock.lock()
+        let p = process
+        process = nil
+        inPipe = nil
+        outPipe = nil
+        processCwd = nil
+        readerBuffer = Data()
+        lock.unlock()
+        guard let p else { return }
         if p.isRunning { p.terminate() }
         let deadline = Date().addingTimeInterval(1.5)
         while p.isRunning && Date() < deadline { usleep(50_000) }
         if p.isRunning { kill(p.processIdentifier, SIGKILL) }
         p.waitUntilExit()
+    }
+
+    private func runBlocking(request: String, workdir: String, timeout: TimeInterval, onLine: (@Sendable (String) -> Void)?) -> [String] {
+        // One request at a time on the shared process.
+        requestLock.lock()
+        defer { requestLock.unlock() }
         lock.lock()
-        let wasCancelled = cancelFlag
-        process = nil
+        cancelFlag = false
         lock.unlock()
+        let box = SendBox(onLine: onLine)
+        guard let inP = ensureProcess(workdir: workdir) else {
+            return []
+        }
+        lock.lock()
+        let alreadyClosed = readerClosed
+        if !alreadyClosed { currentBox = box }
+        let pending = pendingOut
+        pendingOut.removeAll()
+        lock.unlock()
+        for d in pending { box.feed(d) }
+        if alreadyClosed {
+            // Process died before the request was sent; fail this request fast.
+            terminateProcess()
+            box.feed(nil)
+            return box.drain()
+        }
+        do {
+            try inP.fileHandleForWriting.write(contentsOf: Data((request + "\n").utf8))
+        } catch {
+            lock.lock()
+            if currentBox === box { currentBox = nil }
+            lock.unlock()
+            terminateProcess()
+            box.feed(nil)
+            return box.drain()
+        }
+        let completed = box.wait(timeout: timeout)
+        if !completed {
+            lock.lock(); cancelFlag = true; lock.unlock()
+        }
+        lock.lock()
+        if currentBox === box { currentBox = nil }
+        let wasCancelled = cancelFlag
+        let stillRunning = process?.isRunning ?? false
+        lock.unlock()
+        if wasCancelled || !stillRunning {
+            terminateProcess()
+        }
         var collected = box.drain()
         if wasCancelled {
             let line = "{\"type\":\"cancelled\"}"
