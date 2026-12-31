@@ -131,6 +131,12 @@ enum SnapshotRunner {
             SnapshotContext.debugTooltip = ("选择模型", CGRect(x: 264, y: 662, width: 176.5, height: 24))
         case "menu":
             s.modelMenu = true
+            s.models = [
+                ModelRow(id: "vercel/deepseek/deepseek-v4.1-flash-1214", context: 1000000),
+                ModelRow(id: "vercel/deepseek/deepseek-v4.1-flash-1214-fast", context: 1000000),
+                ModelRow(id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000),
+                ModelRow(id: "fireworks-nexus/accounts/fireworks/routers/deepseek-v4p1-flash-1214", context: 1000000),
+            ]
         case "scrolled":
             s.autoScroll = false
             s.lines = [

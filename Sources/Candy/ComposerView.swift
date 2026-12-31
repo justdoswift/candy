@@ -272,41 +272,48 @@ struct ComposerView: View {
         }
         .buttonStyle(.plain)
         .onHover { hoverModel = $0 }
-        .popover(isPresented: $store.state.modelMenu, arrowEdge: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(store.state.models) { m in
-                    Button { store.selectModel(m.id) } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(m.id == store.state.model ? Theme.accent : .clear)
-                                .frame(width: 12, alignment: .leading)
-                            Text(m.id)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(m.id == store.state.model ? Theme.ink : Theme.ink2)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .modifier(ModelRowSurface(selected: m.id == store.state.model, hovered: hoveredModelRow == m.id))
-                        .contentShape(Rectangle())
-                        .animation(.easeOut(duration: 0.12), value: hoveredModelRow)
+        .background(
+            GeometryReader { g in
+                Color.clear.preference(key: ModelChipFrameKey.self, value: g.frame(in: .named("root")))
+            }
+        )
+    }
+
+    /// In-window model menu (no system popover material), anchored above the
+    /// model chip in RootView's overlay.
+    static func modelMenu(_ store: AppStore, hoveredModelRow: Binding<String?>) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(store.state.models) { m in
+                Button { store.selectModel(m.id) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(m.id == store.state.model ? Theme.accent : .clear)
+                            .frame(width: 12, alignment: .leading)
+                        Text(m.id)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(m.id == store.state.model ? Theme.ink : Theme.ink2)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
-                    .onHover { inside in
-                        if inside { hoveredModelRow = m.id }
-                        else if hoveredModelRow == m.id { hoveredModelRow = nil }
-                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(ModelRowSurface(selected: m.id == store.state.model, hovered: hoveredModelRow.wrappedValue == m.id))
+                    .contentShape(Rectangle())
+                    .animation(.easeOut(duration: 0.12), value: hoveredModelRow.wrappedValue)
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside { hoveredModelRow.wrappedValue = m.id }
+                    else if hoveredModelRow.wrappedValue == m.id { hoveredModelRow.wrappedValue = nil }
                 }
             }
-            .padding(5)
-            .frame(minWidth: 300, maxWidth: 420, alignment: .leading)
-            .modifier(GlassSurface(radius: 12))
-            .presentationBackground(.clear)
         }
+        .padding(6)
+        .frame(minWidth: 300, maxWidth: 420, alignment: .leading)
+        .modifier(GlassSurface(radius: 16))
     }
 
     private var contextRing: some View {
@@ -584,4 +591,16 @@ struct TodoPanel: View {
         default: return "circle"
         }
     }
+}
+
+/// Frame of the model chip in the root coordinate space (anchors the menu).
+struct ModelChipFrameKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+
+/// Size of the model menu content so RootView can place it above the chip.
+struct ModelMenuSizeKey: PreferenceKey {
+    static let defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }
