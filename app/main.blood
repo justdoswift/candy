@@ -1453,7 +1453,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
             .with_exit(zrowui_engine.ExitMotion.fade(m_exit(120u16)).to_scale(0.97f32)))
     }
     lower_kids.push(composer_box)
-    let lower_box = zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().flex_col(), move lower_kids)
+    let lower_box = zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().flex_col().padding_bottom(14.0f32), move lower_kids)
     let stage_rows: Vec<zrowui_ui.View<Msg>> = []
     stage_rows.push(transcript)
     stage_rows.push(lower_box)
