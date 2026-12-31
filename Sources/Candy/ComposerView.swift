@@ -549,12 +549,23 @@ struct ComposerView: View {
             guard store.state.ctxWindow > 0 else { return 0 }
             return min(1, max(0, Double(store.state.ctxTokens) / Double(store.state.ctxWindow)))
         }()
-        let color: Color = (store.state.ctxWindow > 0 && store.state.ctxTokens * 100 >= store.state.ctxWindow * 70)
+        let pct = TextUtil.contextPct(tokens: store.state.ctxTokens, window: store.state.ctxWindow)
+        let ac = store.state.autocompactPct
+        let warnAt = ac > 0 ? ac : 70
+        let color: Color = (store.state.ctxWindow > 0 && pct >= warnAt)
             ? Theme.warn
             : (store.state.ctxTokens > 0 ? Theme.accent : Theme.muted.opacity(0.55))
         return ZStack {
             Circle()
                 .stroke(Theme.ink.opacity(0.10), lineWidth: 1.5)
+            if ac > 0 && ac < 100 {
+                // Tick marking where autocompact triggers.
+                Rectangle()
+                    .fill(Theme.warn.opacity(0.9))
+                    .frame(width: 1.5, height: 4.5)
+                    .offset(y: -6.5)
+                    .rotationEffect(.degrees(Double(ac) / 100 * 360))
+            }
             if ratio > 0 {
                 Circle()
                     .trim(from: 0, to: ratio)
@@ -565,7 +576,7 @@ struct ComposerView: View {
         .frame(width: 16, height: 16)
         .frame(width: 24, height: 24)
         .contentShape(Circle())
-        .fastTooltip("上下文 \(store.state.ctxTokens) / \(store.state.ctxWindow)")
+        .fastTooltip(TextUtil.contextTooltip(tokens: store.state.ctxTokens, window: store.state.ctxWindow, autocompactPct: ac))
     }
 
     private var speedBadge: some View {
@@ -736,7 +747,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.13"
+    static let version = "0.0.14"
 }
 
 /// Accepts files dragged onto the composer; skipped in offscreen snapshots

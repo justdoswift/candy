@@ -45,6 +45,15 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(TextUtil.fmtSpeed(s.speedRate10), "76词元/秒")
     }
 
+    func testContextTooltipShowsPercentAndAutocompact() {
+        XCTAssertEqual(TextUtil.contextPct(tokens: 25970, window: 1000000), 3)
+        XCTAssertEqual(TextUtil.contextPct(tokens: 0, window: 1000000), 0)
+        XCTAssertEqual(TextUtil.contextTooltip(tokens: 25970, window: 1000000, autocompactPct: 50), "上下文 3%（25,970 / 1,000,000） · 自动压缩 50% 触发")
+        XCTAssertEqual(TextUtil.contextTooltip(tokens: 25970, window: 1000000, autocompactPct: 0), "上下文 3%（25,970 / 1,000,000） · 自动压缩 关闭")
+        // Trigger uses the same rounded percentage: 49.6% -> 50% reaches a 50% threshold.
+        XCTAssertEqual(TextUtil.contextPct(tokens: 496000, window: 1000000), 50)
+    }
+
     func testSpeedGuardsAndFormatting() {
         // No ttft / zero duration -> unknown.
         XCTAssertEqual(EventReducer.measuredSpeed(output: 50, reasoning: 0, ms: 1000, ttft: 0, think: 0, firstText: 0, flow: 0), 0)

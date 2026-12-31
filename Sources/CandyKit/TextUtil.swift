@@ -35,6 +35,21 @@ public enum TextUtil {
         return out
     }
 
+    /// Context usage percentage, rounded like kiwi: (used*100 + window/2) / window.
+    public static func contextPct(tokens: Int, window: Int) -> Int {
+        guard window > 0, tokens > 0 else { return 0 }
+        return (tokens * 100 + window / 2) / window
+    }
+
+    /// Composer context-ring tooltip: percentage, raw token counts, and the
+    /// autocompact trigger percentage (or 关闭 when disabled).
+    public static func contextTooltip(tokens: Int, window: Int, autocompactPct: Int) -> String {
+        let pct = contextPct(tokens: tokens, window: window)
+        let raw = window > 0 ? "（\(fmtThousands(tokens)) / \(fmtThousands(window))）" : ""
+        let ac = autocompactPct > 0 ? "\(autocompactPct)% 触发" : "关闭"
+        return "上下文 \(pct)%\(raw) · 自动压缩 \(ac)"
+    }
+
     /// Formats tenths of tokens/sec like kiwi: 123词元/秒, 1.2K词元/秒.
     public static func fmtSpeed(_ rate10: Int) -> String {
         if rate10 <= 0 { return "--" }
