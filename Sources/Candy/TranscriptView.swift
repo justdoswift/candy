@@ -155,7 +155,9 @@ struct LineRowView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if line.kind == .tool || line.kind == .toolActive || line.kind == .nested {
+        if line.kind == .assistant {
+            MarkdownTextView(text: line.text)
+        } else if line.kind == .tool || line.kind == .toolActive || line.kind == .nested {
             let (main, dur) = TextUtil.splitDuration(line.text)
             let (name, args) = TextUtil.splitCall(main)
             HStack(alignment: .firstTextBaseline, spacing: 0) {
