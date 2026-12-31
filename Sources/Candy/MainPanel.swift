@@ -60,7 +60,7 @@ struct MainPanel: View {
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .help(store.state.panelTitle)
+                    .fastTooltip(store.state.panelTitle)
             }
             .padding(.horizontal, 6)
             .frame(height: 22)
@@ -78,7 +78,7 @@ struct MainPanel: View {
                 .padding(.horizontal, 7)
                 .frame(height: 22)
                 .fixedSize()
-                .help("git 仓库：\(store.state.repo)")
+                .fastTooltip("git 仓库：\(store.state.repo)")
             }
             if !store.state.cwd.isEmpty {
                 HStack(spacing: 4) {
@@ -93,7 +93,7 @@ struct MainPanel: View {
                 .padding(.horizontal, 7)
                 .frame(height: 22)
                 .layoutPriority(1)
-                .help(store.state.cwd)
+                .fastTooltip(store.state.cwd)
             }
 
             Spacer(minLength: 8)
@@ -116,7 +116,7 @@ struct MainPanel: View {
             .buttonStyle(.plain)
             .onHover { hoverPublish = $0 }
             .disabled(publishing)
-            .help("发布")
+            .fastTooltip("发布")
         }
         .frame(height: 22)
         .contentShape(Rectangle())

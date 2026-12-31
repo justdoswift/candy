@@ -4,6 +4,7 @@ import AppKit
 
 struct RootView: View {
     @ObservedObject var store: AppStore
+    @StateObject private var tooltip = TooltipModel()
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -31,6 +32,8 @@ struct RootView: View {
         }
         .ignoresSafeArea(.container, edges: .all)
         .background(WindowConfigurator())
+        .environmentObject(tooltip)
+        .overlay { TooltipOverlay().environmentObject(tooltip) }
         .animation(.easeOut(duration: 0.2), value: store.state.sideCollapsed)
         .onKeyPress(.escape) { store.stop(); return .handled }
     }
@@ -175,6 +178,6 @@ struct IconButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .help(help)
+        .fastTooltip(help)
     }
 }

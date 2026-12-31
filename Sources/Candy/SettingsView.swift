@@ -56,6 +56,7 @@ struct SettingsOverlay: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 8)
+                .fastTooltip(tab.title)
             }
             Spacer()
         }
@@ -107,6 +108,7 @@ struct SettingsOverlay: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .fastTooltip(m.id)
                         }
                 }
                 if SnapshotContext.isRendering { list } else { ScrollView { list } }
@@ -149,10 +151,12 @@ struct SettingsOverlay: View {
                                     .buttonStyle(.plain)
                                     .font(.system(size: 12))
                                     .foregroundStyle(Theme.accent)
+                                    .fastTooltip("恢复会话")
                                 Button("删除") { store.deleteArchivedSession(row.id) }
                                     .buttonStyle(.plain)
                                     .font(.system(size: 12))
                                     .foregroundStyle(Theme.err)
+                                    .fastTooltip("删除会话")
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
