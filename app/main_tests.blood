@@ -90,7 +90,7 @@ test "view mounts composer, sessions and transcript" {
         assert sess.box_of_test_id("session-s-1") is .Some
         assert sess.box_of_test_id("current-session") is .None
         assert sess.box_of_test_id("line-1") is .Some
-        assert sess.box_of_test_id("repo") is .Some
+        assert sess.box_of_test_id("repo") is .None
         assert sess.box_of_test_id("model-select") is .Some
         assert sess.box_of_test_id("stats") is .Some
         let msgs = sess.click_test_id("add-project")
