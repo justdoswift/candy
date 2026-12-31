@@ -16,6 +16,11 @@ echo "==> building Candy $VERSION (release)"
 swift build -c release --product Candy
 BIN_DIR="$(swift build -c release --show-bin-path)"
 cp "$BIN_DIR/Candy" "$APP/Contents/MacOS/Candy"
+if [ -d "$BIN_DIR/Candy_Candy.bundle" ]; then
+  cp -R "$BIN_DIR/Candy_Candy.bundle" "$APP/Contents/Resources/"
+else
+  echo "warning: Candy_Candy.bundle missing from $BIN_DIR" >&2
+fi
 
 KIWI_SRC="${KIWI_BIN_SOURCE:-}"
 if [ -z "$KIWI_SRC" ]; then

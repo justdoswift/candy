@@ -13,9 +13,26 @@ enum FontRegistrar {
     static func registerBundledFonts() {
         guard !registered else { return }
         registered = true
-        if let url = Bundle.module.url(forResource: "JetBrainsMonoNerdFontMono-Regular", withExtension: "ttf") {
-            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        guard let url = bundledFontURL() else { return }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    }
+
+    /// Finds the bundled font without touching Bundle.module (which traps when a
+    /// hand-assembled .app is missing the SwiftPM resource bundle).
+    static func bundledFontURL() -> URL? {
+        let relative = "Candy_Candy.bundle/JetBrainsMonoNerdFontMono-Regular.ttf"
+        var bases: [URL] = []
+        if let r = Bundle.main.resourceURL { bases.append(r) }
+        bases.append(Bundle.main.bundleURL)
+        if let exe = Bundle.main.executableURL?.deletingLastPathComponent() { bases.append(exe) }
+        if let exeDir = Bundle.main.executableURL?.deletingLastPathComponent() {
+            bases.append(exeDir.deletingLastPathComponent().appendingPathComponent("Resources"))
         }
+        for base in bases {
+            let candidate = base.appendingPathComponent(relative)
+            if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+        }
+        return nil
     }
 
     static var hasChineseFont: Bool {

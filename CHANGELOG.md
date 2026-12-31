@@ -6,6 +6,7 @@
 - 版本信息弹窗改为靠右对齐；补齐 tooltip、信息弹窗、设置遮罩、项目/闲置折叠、会话闲置/归档/恢复、发送按钮状态切换的动画。
 - 输入框按 oil-ui-pro 打磨：卡片圆角 20、输入 14pt 常规字重、自定义占位色、工具行统一 24/28pt 命中区，上下文圆环改为真实进度弧，速度换 speedometer 图标，模型 chip 更轻。
 - 侧栏会话/项目行改为整行可点（含左侧缩进与上下留白），不再只能点文字。
+- 修复打包后启动闪退：build-app.sh 将 SwiftPM 资源包 Candy_Candy.bundle（内置 JetBrains Mono）复制进 App Contents/Resources，字体查找改为可选路径，不再依赖 Bundle.module。
 - 模型下拉菜单行改为玻璃表面：选中行常规玻璃 + 淡 accent tint，悬停行浅玻璃（Glass.clear 交互），去掉灰色填充。
 - 新建的空会话在本地持久化（写入 sessions.json 元数据），刷新与重启后仍在侧栏显示「新会话」，发送首条消息后由 kiwi 标题覆盖。
 - Markdown 助手消息改为单条 AttributedString 渲染，拖选可跨段落/列表/代码块连续选择；正文改用 Gexi 阅读字族：中文 TsangerJinKai02（缺失回退 PingFang SC）、英文与代码 JetBrains Mono（内置 Regular），字号 15、行距对齐 Gexi。
