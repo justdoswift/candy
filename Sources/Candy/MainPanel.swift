@@ -47,14 +47,7 @@ struct MainPanel: View {
         HStack(spacing: 4) {
             // Title strip: icon + session name (Gexi header chip: 22 high, pad 6, gap 4)
             HStack(spacing: 4) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 3.5)
-                        .fill(Theme.ink)
-                    Image(systemName: "terminal.fill")
-                        .font(.system(size: 7, weight: .semibold))
-                        .foregroundStyle(Theme.panel)
-                }
-                .frame(width: 14, height: 14)
+                SweetLogo(size: 14)
                 Text(store.state.panelTitle)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.ink)

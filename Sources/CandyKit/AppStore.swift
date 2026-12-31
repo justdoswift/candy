@@ -11,9 +11,10 @@ public final class AppStore: ObservableObject {
     public let appVersion: String
     private var creatingProject: String = ""
     @Published public var updateStatus: UpdateStatus = .idle
+    /// Called when a run finishes with the session id, its title and the last
+    /// assistant reply (used for the completion notification).
+    public var onRunFinished: ((String, String, String) -> Void)?
     private var updatePollTask: Task<Void, Never>?
-    @Published public var resourceSnapshot: ResourceSnapshot = .empty
-    private var resourceTask: Task<Void, Never>?
 
     public init(client: KiwiClient, env: [String: String] = ProcessInfo.processInfo.environment, appVersion: String = "0.0.4") {
         self.client = client
@@ -116,15 +117,34 @@ public final class AppStore: ObservableObject {
     }
 
     public func bootstrap() async {
+        // Load the saved projects first so every kiwi call runs in a real
+        // project directory (a Finder launch otherwise inherits "/").
+        state.projects = ProjectStore.load(file: TextUtil.projectsFile(env: env))
+        state.sessionMeta = SessionMetaStore.load(file: SessionMetaStore.file(env: env))
+        if state.activeProject.isEmpty, let first = state.projects.first {
+            state.activeProject = first.path
+        }
+        let workdir = state.activeProject
+        if !workdir.isEmpty {
+            client.cwd = workdir
+            state.cwd = workdir
+            state.repo = TextUtil.pathBase(workdir)
+        }
         let r1 = await client.call(Wire.requestList(id: 1))
-        let r3 = await client.call(Wire.encode(["id": 3, "method": "workspace"]))
+        let r3 = await client.call(Wire.encode(["id": 3, "method": "workspace"]), workdir: workdir)
         let r4 = await client.call(Wire.encode(["id": 4, "method": "models"]))
         if let obj = Wire.parse(r1) { state.sessions = Wire.sessions(fromResponse: obj) }
-        state.sessionMeta = SessionMetaStore.load(file: SessionMetaStore.file(env: env))
         state.sessions = mergeLocalSessions(rows: state.sessions)
         if let obj = Wire.parse(r3) {
-            state.repo = Wire.resultString(obj, key: "repo")
-            state.cwd = Wire.resultString(obj, key: "cwd")
+            let repo = Wire.resultString(obj, key: "repo")
+            let cwd = Wire.resultString(obj, key: "cwd")
+            if !workdir.isEmpty {
+                state.repo = repo.isEmpty ? TextUtil.pathBase(workdir) : repo
+                state.cwd = cwd.isEmpty || cwd == "/" ? workdir : cwd
+            } else {
+                state.repo = repo
+                state.cwd = cwd == "/" ? "" : cwd
+            }
         }
         if let obj = Wire.parse(r4) {
             state.models = Wire.models(fromResponse: obj)
@@ -137,10 +157,10 @@ public final class AppStore: ObservableObject {
         }
         if let first = state.sessions.first {
             state.current = first.id
+            applyProject(for: first.id)
             let r2 = await client.call(Wire.requestLoad(id: 2, session: first.id))
             if let obj = Wire.parse(r2) { state.lines = Wire.messages(fromResponse: obj) }
         }
-        state.projects = ProjectStore.load(file: TextUtil.projectsFile(env: env))
         adoptOrphanSessions()
         state.status = .ready
     }
@@ -224,9 +244,19 @@ public final class AppStore: ObservableObject {
         Task.detached { await box.run(req) }
     }
 
+    private func applyProject(for sessionID: String) {
+        guard let path = state.project(of: sessionID), !path.isEmpty else { return }
+        guard state.projects.contains(where: { $0.path == path }) else { return }
+        state.activeProject = path
+        state.cwd = path
+        state.repo = TextUtil.pathBase(path)
+        client.cwd = path
+    }
+
     public func open(_ id: String) {
         guard !state.running, id != state.current else { return }
         state.current = id
+        applyProject(for: id)
         state.lines = []
         state.newest = -1
         state.pending = .load
@@ -241,31 +271,7 @@ public final class AppStore: ObservableObject {
         client.cancel()
     }
 
-    public func toggleResources() {
-        state.resourceOpen.toggle()
-        state.settingsOpen = false
-        state.modelMenu = false
-        state.infoOpen = false
-        if state.resourceOpen {
-            resourceTask?.cancel()
-            resourceTask = Task { [weak self] in
-                while !Task.isCancelled {
-                    let snap = await ResourceSampler.sample()
-                    guard let self, !Task.isCancelled else { break }
-                    self.resourceSnapshot = snap
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                }
-            }
-        } else {
-            resourceTask?.cancel()
-            resourceTask = nil
-        }
-    }
-
-    public func openSettings(_ tab: SettingsTab = .models) {
-        state.resourceOpen = false
-        resourceTask?.cancel()
-        resourceTask = nil
+    public func openSettings(_ tab: SettingsTab = .theme) {
         state.settingsOpen = true
         state.settingsTab = tab
         state.modelMenu = false
@@ -444,6 +450,10 @@ public final class AppStore: ObservableObject {
                 state.status = ok ? .ready : .error
                 state.activity = ""
                 state.runStartedAt = nil
+                if ok {
+                    let reply = state.lines.last(where: { $0.kind == .assistant })?.text ?? ""
+                    onRunFinished?(state.current, state.currentTitle, reply)
+                }
                 if !ok { EventReducer.pushError(&state, Wire.string(obj["error"])) }
                 state.pending = .list
                 let req = Wire.requestList(id: client.nextID())

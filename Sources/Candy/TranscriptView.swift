@@ -12,6 +12,7 @@ struct TranscriptView: View {
                 ForEach(Array(store.state.lines.enumerated()), id: \.element.id) { idx, ln in
                     let lastAssistant = store.state.lines.lastIndex(where: { $0.kind == .assistant })
                     LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, thinking: store.state.running && idx == store.state.lines.count - 1 && ln.kind == .assistant && ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant)
+                        .equatable()
                         .id(ln.id)
                 }
             }
@@ -35,9 +36,23 @@ struct TranscriptView: View {
                         content
                     }
                 }
-                .onChange(of: store.state.lines.count) { _, _ in
-                    if let last = store.state.lines.last {
+                .onChange(of: store.state.lines.count) { old, new in
+                    guard let last = store.state.lines.last else { return }
+                    // Only a live run animates its scroll; a history load or
+                    // session switch jumps straight to the bottom (no flash).
+                    if store.state.running && new == old + 1 {
                         withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) }
+                    } else {
+                        var tx = Transaction()
+                        tx.disablesAnimations = true
+                        withTransaction(tx) { proxy.scrollTo(last.id, anchor: .bottom) }
+                    }
+                }
+                .onAppear {
+                    if let last = store.state.lines.last {
+                        var tx = Transaction()
+                        tx.disablesAnimations = true
+                        withTransaction(tx) { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
                 }
             }
@@ -45,7 +60,7 @@ struct TranscriptView: View {
     }
 }
 
-struct LineRowView: View {
+struct LineRowView: View, Equatable {
     let line: Line
     let prevKind: LineKind?
     let idx: Int
@@ -53,6 +68,11 @@ struct LineRowView: View {
     var thinking: Bool = false
     var streaming: Bool = false
     @State private var highlight: Bool = true
+
+    nonisolated static func == (lhs: LineRowView, rhs: LineRowView) -> Bool {
+        lhs.line == rhs.line && lhs.prevKind == rhs.prevKind && lhs.idx == rhs.idx
+            && lhs.fresh == rhs.fresh && lhs.thinking == rhs.thinking && lhs.streaming == rhs.streaming
+    }
 
     private var padTop: CGFloat {
         switch line.kind {
@@ -206,9 +226,6 @@ struct ThinkingIndicator: View {
                             .scaleEffect(0.8 + 0.35 * wave)
                     }
                 }
-                Text("正在思考")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.muted)
             }
             .frame(height: 22)
         }

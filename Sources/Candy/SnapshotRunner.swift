@@ -106,7 +106,7 @@ enum SnapshotRunner {
             ]
         case "settings":
             s.settingsOpen = true
-            s.settingsTab = .models
+            s.settingsTab = .theme
         case "archive":
             s.sessionMeta["s-3"] = SessionMeta(project: "/tmp/Candy", place: .archived)
             s.settingsOpen = true
@@ -122,8 +122,6 @@ enum SnapshotRunner {
             s.sideCollapsed = true
         case "info":
             s.infoOpen = true
-        case "resources":
-            s.resourceOpen = true
         case "updateconfirm":
             s.updateDialogOpen = true
         case "theme", "themedark":
@@ -151,16 +149,6 @@ enum SnapshotRunner {
         if scenario == "update" || scenario == "updateconfirm" {
             let info = UpdateInfo(version: "0.0.5", downloadURL: URL(string: "https://example.com/Candy-0.0.5.zip")!, notes: "资源占用面板、设置页玻璃重做与更新检查。", assetName: "Candy-0.0.5.zip")
             store.updateStatus = .ready(info, URL(fileURLWithPath: "/tmp/Candy.app"))
-        }
-        if scenario == "resources" {
-            store.resourceSnapshot = ResourceSnapshot(
-                totalMemoryBytes: 218 * 1024 * 1024,
-                totalCPUPercent: 3.4,
-                rows: [
-                    ResourceRow(id: "app", name: "Candy", role: "APP", pid: 73415, memoryBytes: 142 * 1024 * 1024, cpuPercent: 1.8),
-                    ResourceRow(id: "kiwi", name: "kiwi", role: "CLI", pid: 73420, memoryBytes: 76 * 1024 * 1024, cpuPercent: 1.6),
-                ]
-            )
         }
         func argValue(_ name: String) -> CGFloat? {
             guard let i = CommandLine.arguments.firstIndex(of: name), i + 1 < CommandLine.arguments.count else { return nil }

@@ -44,7 +44,7 @@ struct SidebarView: View {
                 ScrollView { listContent }
             }
             HStack(spacing: 6) {
-                IconButton(symbol: "gearshape", help: "设置") { store.openSettings(.models) }
+                IconButton(symbol: "gearshape", help: "设置") { store.openSettings(.theme) }
                 if let ready = store.readyUpdate {
                     Button {
                         withAnimation(.easeOut(duration: 0.18)) { store.state.updateDialogOpen = true }
@@ -60,9 +60,6 @@ struct SidebarView: View {
                     .fastTooltip("新版本 \(ready.info.version) 已下载，点击更新")
                 }
                 Spacer()
-                IconButton(symbol: "gauge.with.dots.needle.33percent", help: "资源占用") {
-                    withAnimation(.easeOut(duration: 0.18)) { store.toggleResources() }
-                }
             }
             .padding(.leading, 10)
             .padding(.trailing, 10)

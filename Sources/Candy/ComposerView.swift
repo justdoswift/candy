@@ -94,7 +94,6 @@ struct ComposerView: View {
         }
         .buttonStyle(.plain)
         .onHover { hoverInfo = $0 }
-        .fastTooltip("版本与 Agent 信息")
     }
 
     private var modelChip: some View {

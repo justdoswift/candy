@@ -101,6 +101,8 @@ struct ThemePalette: Equatable {
 
 enum Theme {
     nonisolated(unsafe) static var current: ThemePalette = .candy
+    /// Reading font size for assistant markdown (12–20, default 15).
+    nonisolated(unsafe) static var readingSize: CGFloat = 15
 
     static var isDark: Bool { current.isDark }
     static var ink: Color { current.ink }
@@ -142,6 +144,7 @@ final class ThemeController: ObservableObject {
     nonisolated static let candyThemeID = "candy"
 
     @Published private(set) var themeID: String
+    @Published var fontSize: CGFloat
     let themes: [RexTheme]
     let env: [String: String]
 
@@ -160,6 +163,24 @@ final class ThemeController: ObservableObject {
         let id = catalog.contains { $0.id == saved } ? saved : ThemeController.candyThemeID
         self.themeID = id
         if let t = catalog.first(where: { $0.id == id }) { Theme.apply(t) }
+        let savedSize = ThemeController.loadSavedFontSize(env: env) ?? 15
+        self.fontSize = min(20, max(12, savedSize))
+        Theme.readingSize = self.fontSize
+    }
+
+    func setFontSize(_ size: CGFloat) {
+        let clamped = min(20, max(12, size))
+        fontSize = clamped
+        Theme.readingSize = clamped
+        save()
+    }
+
+    static func loadSavedFontSize(env: [String: String]) -> CGFloat? {
+        let file = settingsFile(env: env)
+        guard !file.isEmpty, let data = FileManager.default.contents(atPath: file),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let n = obj["fontSize"] as? Double else { return nil }
+        return CGFloat(n)
     }
 
     func select(_ id: String) {
@@ -210,6 +231,7 @@ final class ThemeController: ObservableObject {
             obj = existing
         }
         obj["theme"] = themeID
+        obj["fontSize"] = Double(fontSize)
         if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: file), options: .atomic)
         }

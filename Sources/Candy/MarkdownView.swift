@@ -154,8 +154,26 @@ enum MarkdownRenderer {
         return out
     }
 
+    nonisolated(unsafe) private static var cache: [String: AttributedString] = [:]
+    private static let cacheLock = NSLock()
+
+    static func renderCached(_ source: String) -> AttributedString {
+        let key = "\(Theme.readingSize)|\(source)"
+        cacheLock.lock()
+        if let hit = cache[key] { cacheLock.unlock(); return hit }
+        cacheLock.unlock()
+        let value = render(source)
+        cacheLock.lock()
+        if cache.count > 200 { cache.removeAll() }
+        cache[key] = value
+        cacheLock.unlock()
+        return value
+    }
+
     static func render(_ source: String) -> AttributedString {
         let blocks = MarkdownParser.parse(source)
+        let base = Theme.readingSize
+        let codeSize = base * 0.9
         var out = AttributedString()
         func appendText(_ s: String, font: Font, color: Color) {
             var piece = AttributedString(s)
@@ -166,26 +184,26 @@ enum MarkdownRenderer {
         for (idx, block) in blocks.enumerated() {
             switch block {
             case .heading(let level, let t):
-                let size: CGFloat = level == 1 ? 21 : (level == 2 ? 19 : (level == 3 ? 17 : 15))
+                let size: CGFloat = level == 1 ? base * 1.4 : (level == 2 ? base * 1.27 : (level == 3 ? base * 1.13 : base))
                 out.append(inline(t, size: size, weight: .semibold, color: ink))
-                appendText("\n\n", font: ReadingFont.latin(size: 15), color: ink)
+                appendText("\n\n", font: ReadingFont.latin(size: base), color: ink)
             case .paragraph(let t):
-                out.append(inline(t, size: 15, weight: .regular, color: ink))
-                appendText(idx == blocks.count - 1 ? "" : "\n\n", font: ReadingFont.latin(size: 15), color: ink)
+                out.append(inline(t, size: base, weight: .regular, color: ink))
+                appendText(idx == blocks.count - 1 ? "" : "\n\n", font: ReadingFont.latin(size: base), color: ink)
             case .bullet(let indent, let t):
                 let pad = String(repeating: "  ", count: max(0, indent / 2))
-                appendText(pad + "• ", font: ReadingFont.latin(size: 15), color: muted)
-                out.append(inline(t, size: 15, weight: .regular, color: ink))
-                appendText("\n", font: ReadingFont.latin(size: 15), color: ink)
+                appendText(pad + "• ", font: ReadingFont.latin(size: base), color: muted)
+                out.append(inline(t, size: base, weight: .regular, color: ink))
+                appendText("\n", font: ReadingFont.latin(size: base), color: ink)
             case .numbered(let indent, let number, let t):
                 let pad = String(repeating: "  ", count: max(0, indent / 2))
-                appendText(pad + number + ". ", font: ReadingFont.latin(size: 15), color: muted)
-                out.append(inline(t, size: 15, weight: .regular, color: ink))
-                appendText("\n", font: ReadingFont.latin(size: 15), color: ink)
+                appendText(pad + number + ". ", font: ReadingFont.latin(size: base), color: muted)
+                out.append(inline(t, size: base, weight: .regular, color: ink))
+                appendText("\n", font: ReadingFont.latin(size: base), color: ink)
             case .quote(let t):
-                appendText("│ ", font: ReadingFont.latin(size: 15), color: muted)
-                out.append(inline(t, size: 15, weight: .regular, color: ink2))
-                appendText("\n\n", font: ReadingFont.latin(size: 15), color: ink)
+                appendText("│ ", font: ReadingFont.latin(size: base), color: muted)
+                out.append(inline(t, size: base, weight: .regular, color: ink2))
+                appendText("\n\n", font: ReadingFont.latin(size: base), color: ink)
             case .code(let language, let code):
                 if !language.isEmpty {
                     appendText(language + "\n", font: ReadingFont.latin(size: 11), color: muted)
@@ -194,12 +212,12 @@ enum MarkdownRenderer {
                 for (i, line) in lines.enumerated() {
                     for seg in CodeSyntax.segments(line: line, language: language) {
                         var piece = AttributedString(seg.text)
-                        piece.font = ReadingFont.latin(size: 13.5, mono: true)
+                        piece.font = ReadingFont.latin(size: codeSize, mono: true)
                         piece.foregroundColor = CodeSyntax.color(seg.kind)
                         piece.backgroundColor = Theme.ink.opacity(0.07)
                         out.append(piece)
                     }
-                    appendText(i == lines.count - 1 ? "\n\n" : "\n", font: ReadingFont.latin(size: 13.5, mono: true), color: ink2)
+                    appendText(i == lines.count - 1 ? "\n\n" : "\n", font: ReadingFont.latin(size: codeSize, mono: true), color: ink2)
                 }
             case .table(let headers, let rows):
                 let cols = max(headers.count, rows.map(\.count).max() ?? 0)
@@ -220,18 +238,18 @@ enum MarkdownRenderer {
                         let padded = pad(cell, widths[i]) + (i < cols - 1 ? "  " : "")
                         if header {
                             var piece = AttributedString(padded)
-                            piece.font = ReadingFont.latin(size: 13, weight: .semibold, mono: true)
+                            piece.font = ReadingFont.latin(size: codeSize, weight: .semibold, mono: true)
                             piece.foregroundColor = ink
                             out.append(piece)
                         } else {
-                            out.append(inline(padded, size: 13.5, color: ink2))
+                            out.append(inline(padded, size: codeSize, color: ink2))
                         }
                     }
-                    appendText("\n", font: ReadingFont.latin(size: 13.5, mono: true), color: ink2)
+                    appendText("\n", font: ReadingFont.latin(size: codeSize, mono: true), color: ink2)
                 }
                 appendRow(headers, header: true)
                 for row in rows { appendRow(row, header: false) }
-                appendText("\n", font: ReadingFont.latin(size: 13.5, mono: true), color: ink2)
+                appendText("\n", font: ReadingFont.latin(size: codeSize, mono: true), color: ink2)
             case .rule:
                 appendText("────────────────\n\n", font: ReadingFont.latin(size: 13), color: muted)
             }
@@ -356,16 +374,17 @@ enum CodeSyntax {
 /// drag selection flows across paragraphs, lists and code blocks.
 struct MarkdownTextView: View {
     let text: String
-    /// True while the assistant is still streaming this message: new text is
-    /// revealed progressively instead of popping in as whole chunks.
+    /// True while the assistant is still streaming this message. Once reveal
+    /// starts it keeps catching up on its own even after the run ends, so a
+    /// burst of deltas that all arrive at once still reads as streaming.
     var streaming: Bool = false
     @State private var revealed: Int = Int.max
     @State private var revealTask: Task<Void, Never>?
 
     var body: some View {
-        let full = MarkdownRenderer.render(text)
+        let full = MarkdownRenderer.renderCached(text)
         let total = full.characters.count
-        let visibleCount = (streaming && !SnapshotContext.isRendering) ? min(max(0, revealed), total) : total
+        let visibleCount = SnapshotContext.isRendering ? total : min(max(0, revealed), total)
         Group {
             if visibleCount >= total {
                 Text(full)
@@ -379,38 +398,44 @@ struct MarkdownTextView: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
-            if streaming {
+            if streaming && !SnapshotContext.isRendering {
                 revealed = 0
-                startReveal(to: total)
+                startReveal()
             } else {
                 revealed = Int.max
             }
         }
         .onChange(of: streaming) { _, isStreaming in
-            revealTask?.cancel()
-            if !isStreaming { revealed = Int.max }
+            if isStreaming {
+                startReveal()
+            } else if revealed != Int.max {
+                // Run ended but characters are still pending: keep typing them out.
+                startReveal()
+            }
         }
-        .onChange(of: text) { _, newText in
-            guard streaming else { return }
-            let target = MarkdownRenderer.render(newText).characters.count
-            if revealed == Int.max || revealed > target { revealed = 0 }
-            startReveal(to: target)
+        .onChange(of: text) { _, _ in
+            // New deltas arrived: keep revealing toward the new length.
+            if streaming || revealed != Int.max {
+                startReveal()
+            }
         }
         .onDisappear { revealTask?.cancel() }
     }
 
-    /// Eases the visible character count toward the target over a few frames,
-    /// so each delta fades in rather than jumping.
-    private func startReveal(to target: Int) {
+    /// Types out the pending characters at a steady pace, accelerating when
+    /// a large backlog is waiting (≈0.8s to catch up), ~30fps.
+    private func startReveal() {
         revealTask?.cancel()
+        let target = MarkdownRenderer.renderCached(text).characters.count
+        if revealed == Int.max || revealed > target { revealed = 0 }
         revealTask = Task { @MainActor in
             var guardCount = 0
-            while !Task.isCancelled && revealed < target && guardCount < 600 {
+            while !Task.isCancelled && revealed < target && guardCount < 1200 {
                 guardCount += 1
                 let remaining = target - revealed
-                let step = max(1, remaining / 3)
+                let step = max(2, remaining / 24)
                 revealed = min(target, revealed + step)
-                try? await Task.sleep(nanoseconds: 16_000_000)
+                try? await Task.sleep(nanoseconds: 33_000_000)
             }
             if !Task.isCancelled { revealed = target }
         }

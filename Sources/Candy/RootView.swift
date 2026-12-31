@@ -27,18 +27,6 @@ struct RootView: View {
                 .padding(.leading, 78)
                 .padding(.top, 8)
 
-            if store.state.resourceOpen {
-                VStack(spacing: 0) {
-                    Spacer()
-                    HStack(spacing: 0) {
-                        ResourcePanel(store: store)
-                            .padding(.leading, 12)
-                            .padding(.bottom, 46)
-                        Spacer()
-                    }
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .bottomLeading)))
-            }
             if store.state.settingsOpen {
                 SettingsOverlay(store: store)
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -51,7 +39,6 @@ struct RootView: View {
                 .environmentObject(tooltip)
         }
         .animation(.easeOut(duration: 0.18), value: store.state.settingsOpen)
-        .animation(.easeOut(duration: 0.18), value: store.state.resourceOpen)
         .animation(.easeOut(duration: 0.18), value: store.state.updateDialogOpen)
         .id(themes.themeID)
         .environment(\.colorScheme, themes.current.dark ? .dark : .light)

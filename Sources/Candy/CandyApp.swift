@@ -28,6 +28,14 @@ struct CandyApp: App {
                 .task {
                     await store.bootstrap()
                     store.startUpdatePolling()
+                    Notifier.shared.setup()
+                    store.onRunFinished = { sid, title, reply in
+                        guard !NSApp.isActive else { return }
+                        Notifier.shared.notifyFinished(sessionID: sid, title: title, body: Notifier.firstLine(reply))
+                    }
+                    Notifier.shared.onOpenSession = { sid in
+                        store.restoreSession(sid)
+                    }
                 }
         }
         .windowStyle(.hiddenTitleBar)
@@ -36,6 +44,27 @@ struct CandyApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("新会话") { store.newSession() }
                     .keyboardShortcut("n", modifiers: .command)
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("设置…") { store.openSettings(.theme) }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+            CommandMenu("会话") {
+                Button("切换侧栏") { store.state.sideCollapsed.toggle() }
+                    .keyboardShortcut("b", modifiers: .command)
+                Button("刷新列表") { store.refreshList() }
+                    .keyboardShortcut("r", modifiers: .command)
+                Divider()
+                ForEach(1...9, id: \.self) { n in
+                    Button("切换到会话 \(n)") {
+                        let rows = store.state.sessions.filter { store.state.place(of: $0.id) == .active }
+                        if rows.indices.contains(n - 1) { store.open(rows[n - 1].id) }
+                    }
+                    .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+                }
+            }
+            CommandMenu("帮助") {
+                Button("检查更新") { Task { await store.checkForUpdates(manual: true) } }
             }
         }
     }

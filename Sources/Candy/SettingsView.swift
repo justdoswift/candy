@@ -123,7 +123,6 @@ struct SettingsOverlay: View {
             }
             switch store.state.settingsTab {
             case .theme: themePage
-            case .models: modelsPage
             case .archive: archivePage
             case .about: aboutPage
             }
@@ -136,7 +135,6 @@ struct SettingsOverlay: View {
     private var pageTitle: String {
         switch store.state.settingsTab {
         case .theme: "主题"
-        case .models: "模型"
         case .archive: "归档"
         case .about: "关于"
         }
@@ -145,107 +143,191 @@ struct SettingsOverlay: View {
     private var pageSubtitle: String {
         switch store.state.settingsTab {
         case .theme: "Rex 主题，选中立即应用"
-        case .models: "选择对话使用的模型"
         case .archive: "已归档的会话，可恢复或删除"
         case .about: "版本与运行环境"
         }
     }
 
+    @State private var themeQuery = ""
+
     @ViewBuilder private var themePage: some View {
-        let light = themes.themes.filter { !$0.dark }
-        let dark = themes.themes.filter { $0.dark }
-        let list = VStack(alignment: .leading, spacing: 4) {
-            sectionHeader("浅色")
-            ForEach(light) { t in themeRow(t) }
-            sectionHeader("深色").padding(.top, 8)
-            ForEach(dark) { t in themeRow(t) }
+        let q = themeQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        let light = themes.themes.filter { !$0.dark && (q.isEmpty || $0.name.lowercased().contains(q)) }
+        let dark = themes.themes.filter { $0.dark && (q.isEmpty || $0.name.lowercased().contains(q)) }
+        let list = VStack(alignment: .leading, spacing: 14) {
+            searchField
+            fontSizeRow
+            if !light.isEmpty {
+                themeSection("浅色模式", themes: light, inUse: !themes.current.dark)
+            }
+            if !dark.isEmpty {
+                themeSection("深色模式", themes: dark, inUse: themes.current.dark)
+            }
+            if light.isEmpty && dark.isEmpty {
+                Text("没有匹配的主题")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 30)
+            }
         }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 2)
-        if SnapshotContext.isRendering { list } else { ScrollView { list }.padding(.horizontal, -5) }
+        .padding(.horizontal, 2)
+        if SnapshotContext.isRendering { list } else { ScrollView { list }.padding(.horizontal, -2) }
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(Theme.muted)
-            .padding(.horizontal, 8)
-            .padding(.top, 4)
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted)
+            if SnapshotContext.isRendering {
+                Text(themeQuery.isEmpty ? "搜索主题" : themeQuery)
+                    .font(.system(size: 12))
+                    .foregroundStyle(themeQuery.isEmpty ? Theme.placeholder : Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TextField("", text: $themeQuery, prompt: Text("搜索主题").foregroundStyle(Theme.placeholder))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.ink)
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 30)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Theme.ink.opacity(0.04))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.hair, lineWidth: 1))
+        )
     }
 
-    private func themeRow(_ t: RexTheme) -> some View {
+    private var fontSizeRow: some View {
+        HStack(spacing: 8) {
+            Text("字体大小")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.ink2)
+            Spacer()
+            Button { themes.setFontSize(themes.fontSize - 1) } label: {
+                Image(systemName: "minus")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(themes.fontSize <= 12 ? Theme.muted.opacity(0.4) : Theme.ink2)
+                    .frame(width: 24, height: 24)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.ink.opacity(0.05)))
+            }
+            .buttonStyle(.plain)
+            .disabled(themes.fontSize <= 12)
+            Text("\(Int(themes.fontSize)) pt")
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 44)
+            Button { themes.setFontSize(themes.fontSize + 1) } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(themes.fontSize >= 20 ? Theme.muted.opacity(0.4) : Theme.ink2)
+                    .frame(width: 24, height: 24)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.ink.opacity(0.05)))
+            }
+            .buttonStyle(.plain)
+            .disabled(themes.fontSize >= 20)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.ink.opacity(0.03)))
+    }
+
+    private func themeSection(_ title: String, themes list: [RexTheme], inUse: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                if inUse {
+                    Text("使用中")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.muted)
+                }
+                Spacer()
+            }
+            let columns = 3
+            let rows = stride(from: 0, to: list.count, by: columns).map { Array(list[$0..<min($0 + columns, list.count)]) }
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(row) { t in
+                            themeCard(t)
+                        }
+                        if row.count < columns {
+                            ForEach(0..<(columns - row.count), id: \.self) { _ in
+                                Color.clear.frame(maxWidth: .infinity, minHeight: 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func themeCard(_ t: RexTheme) -> some View {
         let selected = t.id == themes.themeID
+        let hovered = hoveredTheme == t.id
+        let c = t.chrome
         return Button {
             withAnimation(.easeOut(duration: 0.18)) { themes.select(t.id) }
         } label: {
-            HStack(spacing: 10) {
-                ThemeSwatch(theme: t)
+            VStack(spacing: 5) {
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(Color(hexString: c.background))
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(alignment: .center, spacing: 6) {
+                            Text("Aa")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Color(hexString: c.text))
+                            Spacer()
+                            Text("~/")
+                                .font(.system(size: 8, weight: .medium, design: .monospaced))
+                                .foregroundStyle(Color(hexString: c.accent))
+                                .frame(width: 18, height: 18)
+                                .background(RoundedRectangle(cornerRadius: 4).fill(Color(hexString: c.sidebar)))
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(Color(hexString: c.accent))
+                                .frame(width: 4, height: 18)
+                        }
+                        Spacer()
+                        HStack(spacing: 3) {
+                            ForEach(0..<16, id: \.self) { i in
+                                Circle()
+                                    .fill(Color(hexString: t.terminal.palette.indices.contains(i) ? t.terminal.palette[i] : c.text))
+                                    .frame(width: 4, height: 4)
+                            }
+                        }
+                    }
+                    .padding(8)
+                }
+                .frame(height: 78)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9)
+                        .stroke(selected ? Color(hex: 0x2F6FEB) : Color(hexString: c.border), lineWidth: selected ? 2 : 1)
+                )
+                .shadow(color: hovered ? Color.black.opacity(0.10) : .clear, radius: 6, x: 0, y: 2)
+                .scaleEffect(hovered && !selected ? 1.02 : 1.0)
                 Text(t.name)
-                    .font(.system(size: 12.5, weight: selected ? .medium : .regular))
+                    .font(.system(size: 11, weight: selected ? .medium : .regular))
                     .foregroundStyle(selected ? Theme.ink : Theme.ink2)
                     .lineLimit(1)
-                Spacer(minLength: 4)
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                }
+                    .truncationMode(.tail)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 32)
-            .modifier(SettingsItemSurface(selected: selected, hovered: hoveredTheme == t.id, radius: 8))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
         .onHover { inside in
-            if inside { hoveredTheme = t.id }
-            else if hoveredTheme == t.id { hoveredTheme = nil }
+            withAnimation(.easeOut(duration: 0.12)) {
+                if inside { hoveredTheme = t.id }
+                else if hoveredTheme == t.id { hoveredTheme = nil }
+            }
         }
         .fastTooltip(t.name)
-    }
-
-    @ViewBuilder private var modelsPage: some View {
-        if store.state.models.isEmpty {
-            emptyState(symbol: "cpu", title: "暂无可用模型", detail: "检查 KIWI_BASE_URL 后重试")
-        } else {
-            let list = VStack(spacing: 3) {
-                ForEach(store.state.models) { m in
-                    let sel = m.id == store.state.model
-                    Button { store.selectModel(m.id) } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(sel ? Theme.accent : .clear)
-                                .frame(width: 12)
-                            Text(m.id)
-                                .font(.system(size: 12.5, weight: sel ? .medium : .regular))
-                                .foregroundStyle(sel ? Theme.ink : Theme.ink2)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: 4)
-                            if m.context > 0 {
-                                Text("\(m.context / 1000)k")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(Theme.muted)
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(height: 32)
-                        .modifier(SettingsItemSurface(selected: sel, hovered: hoveredModel == m.id, radius: 9))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { inside in
-                        if inside { hoveredModel = m.id }
-                        else if hoveredModel == m.id { hoveredModel = nil }
-                    }
-                    .fastTooltip(m.id)
-                }
-            }
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            if SnapshotContext.isRendering { list } else { ScrollView { list }.padding(.horizontal, -5) }
-        }
     }
 
     @ViewBuilder private var archivePage: some View {
@@ -307,13 +389,7 @@ struct SettingsOverlay: View {
     private var aboutPage: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9).fill(Theme.ink)
-                    Image(systemName: "terminal.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.panel)
-                }
-                .frame(width: 34, height: 34)
+                SweetLogo(size: 34)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Candy")
                         .font(.system(size: 14, weight: .semibold))
@@ -327,7 +403,6 @@ struct SettingsOverlay: View {
             .padding(.bottom, 4)
             Rectangle().fill(Theme.hair).frame(height: 1)
             aboutRow("Agent", store.binaryLabel)
-            aboutRow("模型", store.state.model.isEmpty ? "—" : store.state.model)
             aboutRow("工作目录", store.state.repo.isEmpty ? "—" : store.state.repo)
             aboutRow("配置", "KIWI_BASE_URL / KIWI_API_KEY / KIWI_MODEL")
             Rectangle().fill(Theme.hair).frame(height: 1)
@@ -421,29 +496,5 @@ struct SettingsOverlay: View {
                 .foregroundStyle(Theme.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-
-/// Small preview of a theme: background, sidebar strip and accent dot.
-struct ThemeSwatch: View {
-    let theme: RexTheme
-
-    var body: some View {
-        let c = theme.chrome
-        ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 4)
-                .fill(Color(hexString: c.background))
-            RoundedRectangle(cornerRadius: 4)
-                .fill(Color(hexString: c.sidebar))
-                .frame(width: 10)
-            Circle()
-                .fill(Color(hexString: c.accent))
-                .frame(width: 6, height: 6)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, 4)
-        }
-        .frame(width: 30, height: 20)
-        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hexString: c.border), lineWidth: 1))
     }
 }
