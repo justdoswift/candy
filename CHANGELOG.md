@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.10
+
+- 输入框支持 kiwi 全部斜杠命令：/help /model /thinking /image /file /new /resume /compact /autocompact /tree /fork /name /skills /skill:<名称> /clear /stats /quit，输入 / 时显示命令补全浮层。
+- 内置 kiwi 升级到 0.0.13：skill 扫描用户级 ~/.agents/skills 与 ~/.kiwi/agent/skills，支持 /skills 与 /skill:<名称> 命令，自动把 AGENTS.md（用户级与项目级）注入系统提示；serve 新增 compact/tree/fork/name/autocompact/skills RPC，支持 reasoning_effort。
+
+
 ## 0.0.9
 
 - 支持运行中插队：正在执行时输入框里写消息按 Enter（或点发送箭头）即可插入当前任务，kiwi 在下一轮边界把它交给模型；停止按钮仍在。

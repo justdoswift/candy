@@ -173,6 +173,8 @@ public struct AppState: Sendable {
     public var bootstrapped: Bool = false
     public var models: [ModelRow] = []
     public var model: String = ""
+    public var thinkingLevel: String = ""
+    public var autocompactPct: Int = 0
     public var modelMenu: Bool = false
     public var resourceOpen: Bool = false
     public var repo: String = ""

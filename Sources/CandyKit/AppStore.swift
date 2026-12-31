@@ -11,6 +11,8 @@ public final class AppStore: ObservableObject {
     public let appVersion: String
     private var creatingProject: String = ""
     private var pendingNewModel: String = ""
+    private var pendingNewThinking: String = ""
+    private var compactingSessions: Set<String> = []
     @Published public var resourceSnapshot: ResourceSnapshot = .empty
     private var resourceTask: Task<Void, Never>?
     /// One persistent kiwi process per session that has sent a prompt, so
@@ -40,6 +42,34 @@ public final class AppStore: ObservableObject {
         // the chip does not jump when bootstrap answers.
         if let cached = AppStore.cachedModel(env: env) {
             self.state.model = cached
+        }
+        if let th = AppStore.cachedSetting("thinking", env: env) {
+            self.state.thinkingLevel = th
+        }
+    }
+
+    static func cachedSetting(_ key: String, env: [String: String]) -> String? {
+        let file = settingsPath(env: env)
+        guard !file.isEmpty, let data = FileManager.default.contents(atPath: file),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let v = obj[key] as? String, !v.isEmpty else { return nil }
+        return v
+    }
+
+    static func cacheSetting(_ key: String, _ value: String, env: [String: String]) {
+        let file = settingsPath(env: env)
+        guard !file.isEmpty else { return }
+        let dir = (file as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        var obj: [String: Any] = [:]
+        if let data = FileManager.default.contents(atPath: file),
+           let existing = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            obj = existing
+        }
+        if (obj[key] as? String) == value { return }
+        obj[key] = value
+        if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: file), options: .atomic)
         }
     }
 
@@ -162,6 +192,10 @@ public final class AppStore: ObservableObject {
             }
             state.branch = GitBranch.current(cwd: state.cwd)
         }
+        let r5 = await controlCall(Wire.requestAutocompactGet(id: 5))
+        if let obj = Wire.parse(r5), let res = obj["result"] as? [String: Any] {
+            state.autocompactPct = Wire.int(res["pct"])
+        }
         if let obj = Wire.parse(r4) {
             state.models = Wire.models(fromResponse: obj)
             let resolved = Wire.resultString(obj, key: "current")
@@ -222,7 +256,271 @@ public final class AppStore: ObservableObject {
         state.activeProject.isEmpty ? (state.projects.first?.path ?? "") : state.activeProject
     }
 
+    // MARK: - Slash commands (kiwi-compatible)
+
+    private func note(_ text: String) {
+        state.lines.append(Line(kind: .hint, marker: " ", text: text))
+        state.newest = state.lines.count - 1
+    }
+
+    private func resolvePath(_ raw: String) -> String {
+        var p = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if p.hasPrefix("~") { p = NSHomeDirectory() + p.dropFirst() }
+        if !p.hasPrefix("/") {
+            let base = state.cwd.isEmpty ? state.activeProject : state.cwd
+            if !base.isEmpty { p = base + "/" + p }
+        }
+        return p
+    }
+
+    /// Intercepts a slash command in the composer. Returns true when the input
+    /// was consumed as a command (never sent to the model). /skill:name passes
+    /// through to kiwi, which expands it.
+    public func handleSlashIfNeeded() -> Bool {
+        let raw = state.input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard raw.hasPrefix("/"), !raw.hasPrefix("/skill:") else { return false }
+        state.input = ""
+        handleSlash(raw)
+        return true
+    }
+
+    private func handleSlash(_ text: String) {
+        let body = String(text.dropFirst())
+        var name = body
+        var args = ""
+        if let sp = body.firstIndex(where: { $0 == " " || $0 == "\t" || $0 == "\n" }) {
+            name = String(body[..<sp])
+            args = String(body[sp...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        name = name.lowercased()
+        if name.isEmpty { note("输入 / 选择命令，或输入 /help 查看命令列表。"); return }
+        switch name {
+        case "help":
+            note("命令：/help · /model [provider/model] · /thinking [level] · /image <路径> · /file <路径> · /new · /resume [ID] · /compact [说明] · /autocompact [1-99|off] · /tree [序号] · /fork [序号] · /name <名称> · /skills · /skill:<名称> [要求] · /clear · /stats · /quit")
+        case "model":
+            if args.isEmpty { note("当前模型：\(state.model)（输入 /model <provider/model> 切换）") }
+            else {
+                state.model = args
+                AppStore.cacheModel(args, env: env)
+                if let m = state.models.first(where: { $0.id == args }) { state.ctxWindow = m.context }
+                note("模型已切换：\(args)")
+            }
+        case "thinking":
+            let arg = args.lowercased()
+            if arg.isEmpty {
+                let shown = state.thinkingLevel.isEmpty ? "未设置" : state.thinkingLevel
+                note("当前思考强度：\(shown)（用法：/thinking <none|low|medium|high|max>）")
+            } else {
+                let lvl = arg == "off" ? "none" : arg
+                if !["none", "low", "medium", "high", "max"].contains(lvl) {
+                    note("用法：/thinking <none|low|medium|high|max>")
+                } else {
+                    state.thinkingLevel = lvl
+                    AppStore.cacheSetting("thinking", lvl, env: env)
+                    note("思考强度已设为：\(lvl)")
+                }
+            }
+        case "image", "file":
+            if args.isEmpty { note("用法：/\(name) <路径>") }
+            else {
+                let path = resolvePath(args)
+                if !FileManager.default.fileExists(atPath: path) { note("找不到文件：\(args)") }
+                else {
+                    let kind: AttachmentKind = name == "image" ? .image : .file
+                    let a = Attachment(kind: kind, path: path, name: (path as NSString).lastPathComponent)
+                    if !state.attachments.contains(where: { $0.path == path }) { state.attachments.append(a) }
+                    note("已附加：\(a.name)")
+                }
+            }
+        case "new":
+            if state.running { note("请等待当前回合结束后再新建会话"); return }
+            newSession()
+            note("已开始新会话")
+        case "resume":
+            let active = state.sessions.filter { state.place(of: $0.id) == .active }
+            if args.isEmpty {
+                if active.isEmpty { note("没有可恢复的会话") }
+                else {
+                    var out = "历史会话（/resume <序号> 或 /resume <ID> 恢复）："
+                    for (i, r) in active.prefix(12).enumerated() { out += "\n\(i + 1). \(r.title) · \(r.id)" }
+                    note(out)
+                }
+            } else {
+                var target = ""
+                if let n = Int(args), n >= 1, n <= active.count { target = active[n - 1].id }
+                else if state.sessions.contains(where: { $0.id == args }) { target = args }
+                else if let hit = state.sessions.first(where: { $0.id.hasPrefix(args) }) { target = hit.id }
+                if target.isEmpty { note("找不到会话：\(args)") }
+                else if target == state.current { note("已在会话：\(target)") }
+                else { open(target); note("已恢复会话：\(target)") }
+            }
+        case "compact":
+            if state.running { note("请等待当前回合结束后再压缩"); return }
+            if state.current.isEmpty { note("当前会话没有可压缩的内容"); return }
+            let sid = state.current
+            note("正在压缩上下文…")
+            let box = self
+            Task { await box.compactSession(sid, instructions: args, auto: false) }
+        case "autocompact":
+            let arg = args.lowercased()
+            if arg.isEmpty {
+                let cur = state.autocompactPct
+                note(cur > 0 ? "自动压缩阈值：\(cur)%" : "自动压缩阈值：关闭 · 用法：/autocompact <1-99> | off")
+                return
+            }
+            var pct = 0
+            if arg == "off" || arg == "0" { pct = 0 }
+            else if let n = Int(arg), n >= 1, n <= 99 { pct = n }
+            else { note("用法：/autocompact <1-99> | off"); return }
+            state.autocompactPct = pct
+            note(pct == 0 ? "自动压缩：已关闭" : "自动压缩阈值：\(pct)%")
+            let box = self
+            Task { _ = await box.controlCall(Wire.requestAutocompactSet(id: 9101, pct: pct)) }
+        case "tree", "fork":
+            if state.running { note("请等待当前回合结束后再\(name == "fork" ? "创建分支" : "查看会话树")"); return }
+            if state.current.isEmpty { note("当前会话还没有可用的用户消息"); return }
+            let sid = state.current
+            let box = self
+            if args.isEmpty {
+                Task { await box.listTurns(sid, forFork: name == "fork") }
+            } else if let n = Int(args), n >= 1 {
+                Task { await box.gotoOrFork(sid, n: n, fork: name == "fork") }
+            } else { note("用法：/\(name) <序号>") }
+        case "name":
+            if state.current.isEmpty { note("用法：/name <名称>"); return }
+            let sid = state.current
+            if args.isEmpty {
+                let cur = state.sessions.first(where: { $0.id == sid })?.title ?? ""
+                note(cur.isEmpty || cur == "新会话" ? "用法：/name <名称>" : "当前会话名称：\(cur)（用法：/name <名称>）")
+            } else {
+                if let i = state.sessions.firstIndex(where: { $0.id == sid }) {
+                    var rows = state.sessions
+                    rows[i].title = args
+                    state.sessions = rows
+                }
+                note("会话已重命名为 \(args)")
+                let box = self
+                Task { _ = await box.sessionRPC(sid, Wire.requestName(id: 0, session: sid, name: args)) }
+            }
+        case "clear":
+            state.lines = []
+            state.newest = -1
+        case "stats":
+            let sid = state.current.isEmpty ? "(未保存)" : state.current
+            let nm = state.currentTitle
+            let ctxs = state.ctxWindow > 0 ? "\(state.ctxTokens)/\(state.ctxWindow)" : "-"
+            let th = state.thinkingLevel.isEmpty ? "未设置" : state.thinkingLevel
+            let ac = state.autocompactPct > 0 ? "\(state.autocompactPct)%" : "关闭"
+            note("会话 \(sid)\n名称 \(nm)\n模型 \(state.model) · 思考强度 \(th)\n上下文 \(ctxs) · 速度 \(state.speedTPS) 词元/秒 · 自动压缩 \(ac)")
+        case "skills":
+            let box = self
+            Task { await box.showSkills() }
+        case "quit":
+            NSApp.terminate(nil)
+        default:
+            note("未知命令：/\(name)（输入 /help 查看命令列表）")
+        }
+    }
+
+    private func sessionRPC(_ sid: String, _ request: String) async -> [String: Any]? {
+        let c = sessionClient(sid)
+        let lines = await c.send(request)
+        guard let last = lines.last, let obj = Wire.parse(last) else { return nil }
+        return obj
+    }
+
+    private func compactSession(_ sid: String, instructions: String, auto: Bool) async {
+        guard !compactingSessions.contains(sid) else { return }
+        compactingSessions.insert(sid)
+        defer { compactingSessions.remove(sid) }
+        let c = sessionClient(sid)
+        let req = Wire.requestCompact(id: c.nextID(), session: sid, instructions: instructions, model: state.model)
+        let lines = await c.send(req)
+        guard let last = lines.last, let obj = Wire.parse(last), Wire.bool(obj["ok"], fallback: false) else {
+            var rt = state.runtimes[sid] ?? SessionRuntime()
+            rt.lines.append(Line(kind: .error, marker: "!", text: "压缩失败：模型未返回摘要，原上下文保留"))
+            state.runtimes[sid] = rt
+            return
+        }
+        let res = obj["result"] as? [String: Any] ?? [:]
+        let summary = Wire.string(res["summary"])
+        let before = Wire.int(res["before"])
+        var rt = state.runtimes[sid] ?? SessionRuntime()
+        rt.lines = []
+        rt.lines.append(Line(kind: .hint, marker: " ", text: "\(auto ? "自动压缩：" : "")上下文已压缩 · 原 \(before) 条消息 → 摘要 \(summary.count) 字符"))
+        rt.lines.append(Line(kind: .hint, marker: " ", text: "摘要：\(TextUtil.clipPreview(summary, max: 200))"))
+        rt.ctxTokens = 0
+        rt.newest = rt.lines.count - 1
+        state.runtimes[sid] = rt
+    }
+
+    private func listTurns(_ sid: String, forFork: Bool) async {
+        let c = sessionClient(sid)
+        let lines = await c.send(Wire.requestTurns(id: c.nextID(), session: sid))
+        guard let last = lines.last, let obj = Wire.parse(last), Wire.bool(obj["ok"], fallback: false) else { note("读取会话失败"); return }
+        let arr = obj["result"] as? [[String: Any]] ?? []
+        if arr.isEmpty { note("当前会话还没有可用的用户消息"); return }
+        var out = forFork ? "从历史用户消息创建分支（/fork <序号>）：" : "会话树（/tree <序号> 切回该消息，/fork <序号> 创建分支）："
+        for el in arr { out += "\n\(Wire.int(el["n"])). \(Wire.string(el["preview"]))" }
+        note(out)
+    }
+
+    private func gotoOrFork(_ sid: String, n: Int, fork: Bool) async {
+        let c = sessionClient(sid)
+        let req = fork ? Wire.requestFork(id: c.nextID(), session: sid, n: n) : Wire.requestTree(id: c.nextID(), session: sid, n: n)
+        let lines = await c.send(req)
+        guard let last = lines.last, let obj = Wire.parse(last) else { note("操作失败"); return }
+        if !Wire.bool(obj["ok"], fallback: false) {
+            note("失败：\(Wire.string(obj["error"]))")
+            return
+        }
+        let res = obj["result"] as? [String: Any] ?? [:]
+        let target = Wire.string(res["session"])
+        let prompt = Wire.string(res["prompt"])
+        let branch = Wire.string(res["branch"])
+        if fork {
+            refreshList()
+            registerNewSession(target)
+            var meta = state.sessionMeta[target] ?? SessionMeta()
+            meta.place = .active
+            if meta.project == nil { meta.project = defaultProject() }
+            state.sessionMeta[target] = meta
+            saveMeta()
+            state.current = target
+            applyProject(for: target)
+            state.lines = []
+            state.input = prompt
+            let cc = sessionClient(target)
+            let loadReq = Wire.requestLoad(id: cc.nextID(), session: target)
+            let box = self
+            Task.detached { await box.runSession(loadReq, session: target, client: cc, kind: .load) }
+            note("已创建分支 \(target)，选中的消息已放回输入框；原会话保留")
+        } else {
+            state.input = prompt
+            let cc = sessionClient(target)
+            let loadReq = Wire.requestLoad(id: cc.nextID(), session: target)
+            let box = self
+            Task.detached { await box.runSession(loadReq, session: target, client: cc, kind: .load) }
+            note("已切回第 \(n) 条消息，原文已放回输入框" + (branch.isEmpty ? "" : "；原分支已保存为 \(branch)"))
+        }
+    }
+
+    private func showSkills() async {
+        let r = await controlCall(Wire.requestSkills(id: 9102))
+        guard let obj = Wire.parse(r), let arr = obj["result"] as? [[String: Any]] else { note("读取 skill 列表失败"); return }
+        if arr.isEmpty { note("没有找到 skill（扫描 ~/.agents/skills、~/.kiwi/agent/skills 与项目 .agents/skills）"); return }
+        var out = "可用 skill（\(arr.count) 个，/skill:<名称> [要求] 调用）："
+        for el in arr.prefix(40) {
+            let nm = Wire.string(el["name"])
+            let desc = TextUtil.clipPreview(Wire.string(el["description"]), max: 60)
+            out += "\n\(nm) — \(desc)"
+        }
+        if arr.count > 40 { out += "\n… 共 \(arr.count) 个" }
+        note(out)
+    }
+
     public func send() {
+        if handleSlashIfNeeded() { return }
         guard !state.running else { return }
         let raw = state.input.trimmingCharacters(in: .whitespacesAndNewlines)
         let atts = state.attachments
@@ -250,6 +548,7 @@ public final class AppStore: ObservableObject {
             state.queuedPrompt = payload.prompt
             state.queuedImages = payload.images
             pendingNewModel = state.model
+            pendingNewThinking = state.thinkingLevel
             creatingProject = defaultProject()
             controlPending = .newForSend
             let req = Wire.requestNew(id: client.nextID())
@@ -260,7 +559,7 @@ public final class AppStore: ObservableObject {
             let sid = state.current
             let c = sessionClient(sid)
             // 0 = unlimited turns (kiwi guards by time budget, like Sweet).
-            let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: payload.prompt, maxTurns: 0, model: state.model, images: payload.images)
+            let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: payload.prompt, maxTurns: 0, model: state.model, images: payload.images, reasoningEffort: state.thinkingLevel)
             let box = self
             Task.detached { await box.runSession(req, session: sid, client: c) }
         }
@@ -269,6 +568,7 @@ public final class AppStore: ObservableObject {
     /// Sends a message into the run that is currently in flight (插队). The
     /// message is shown immediately; kiwi injects it at the next turn boundary.
     public func steer() {
+        if handleSlashIfNeeded() { return }
         guard state.running else { send(); return }
         let raw = state.input.trimmingCharacters(in: .whitespacesAndNewlines)
         let atts = state.attachments
@@ -677,7 +977,7 @@ public final class AppStore: ObservableObject {
         }
         let model = pendingNewModel.isEmpty ? state.model : pendingNewModel
         let c = sessionClient(sid)
-        let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: q, maxTurns: 0, model: model, images: imgs)
+        let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: q, maxTurns: 0, model: model, images: imgs, reasoningEffort: pendingNewThinking)
         let box = self
         Task.detached { await box.runSession(req, session: sid, client: c) }
     }
@@ -726,6 +1026,13 @@ public final class AppStore: ObservableObject {
             if ok {
                 let reply = rt.lines.last(where: { $0.kind == .assistant })?.text ?? ""
                 onRunFinished?(sid, title(for: sid), reply)
+                if state.autocompactPct >= 1, state.ctxWindow > 0, rt.ctxTokens > 0 {
+                    let pctNow = (rt.ctxTokens * 100 + state.ctxWindow / 2) / state.ctxWindow
+                    if pctNow >= state.autocompactPct {
+                        let box = self
+                        Task { await box.compactSession(sid, instructions: "", auto: true) }
+                    }
+                }
             }
             controlPending = .list
             let req = Wire.requestList(id: client.nextID())

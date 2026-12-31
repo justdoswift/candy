@@ -38,7 +38,8 @@ public enum Wire {
         return arr.compactMap { el in
             let id = string(el["id"])
             guard !id.isEmpty else { return nil }
-            return SessionRow(id: id, title: string(el["title"]), messages: int(el["messages"]))
+            let nm = string(el["name"])
+            return SessionRow(id: id, title: nm.isEmpty ? string(el["title"]) : nm, messages: int(el["messages"]))
         }
     }
 
@@ -116,7 +117,7 @@ public enum Wire {
         return encode(body)
     }
 
-    public static func requestSend(id: Int, session: String, prompt: String, maxTurns: Int, model: String, images: [String] = []) -> String {
+    public static func requestSend(id: Int, session: String, prompt: String, maxTurns: Int, model: String, images: [String] = [], reasoningEffort: String = "") -> String {
         var body: [String: Any] = [
             "id": id,
             "method": "session.send",
@@ -129,6 +130,42 @@ public enum Wire {
             // kiwi serve reads newline-separated image paths.
             body["images"] = images.joined(separator: "\n")
         }
+        if !reasoningEffort.isEmpty { body["reasoning_effort"] = reasoningEffort }
         return encode(body)
+    }
+
+    public static func requestCompact(id: Int, session: String, instructions: String, model: String) -> String {
+        var body: [String: Any] = ["id": id, "method": "session.compact", "session": session]
+        if !instructions.isEmpty { body["instructions"] = instructions }
+        if !model.isEmpty { body["model"] = model }
+        return encode(body)
+    }
+
+    public static func requestTurns(id: Int, session: String) -> String {
+        encode(["id": id, "method": "session.turns", "session": session])
+    }
+
+    public static func requestTree(id: Int, session: String, n: Int) -> String {
+        encode(["id": id, "method": "session.tree", "session": session, "n": n])
+    }
+
+    public static func requestFork(id: Int, session: String, n: Int) -> String {
+        encode(["id": id, "method": "session.fork", "session": session, "n": n])
+    }
+
+    public static func requestName(id: Int, session: String, name: String) -> String {
+        encode(["id": id, "method": "session.name", "session": session, "name": name])
+    }
+
+    public static func requestAutocompactGet(id: Int) -> String {
+        encode(["id": id, "method": "autocompact.get"])
+    }
+
+    public static func requestAutocompactSet(id: Int, pct: Int) -> String {
+        encode(["id": id, "method": "autocompact.set", "pct": pct])
+    }
+
+    public static func requestSkills(id: Int) -> String {
+        encode(["id": id, "method": "skills.list"])
     }
 }

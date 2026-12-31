@@ -1,0 +1,125 @@
+import XCTest
+@testable import CandyKit
+
+final class SlashTests: XCTestCase {
+    private func makeStub(_ dir: URL) throws -> String {
+        let stub = dir.appendingPathComponent("stub-kiwi")
+        let py = [
+            "import sys, json",
+            "print(json.dumps({\"type\":\"ready\",\"version\":\"0.0.13\"}), flush=True)",
+            "for line in sys.stdin:",
+            "    req = json.loads(line)",
+            "    mid = req.get(\"id\", 0)",
+            "    m = req.get(\"method\", \"\")",
+            "    if m == \"session.compact\":",
+            "        r = {\"summary\": \"SUMMARY_TEXT\", \"before\": 4, \"after\": 2}",
+            "    elif m == \"session.name\":",
+            "        r = {\"name\": req.get(\"name\", \"\")}",
+            "    elif m == \"autocompact.set\":",
+            "        r = {\"pct\": req.get(\"pct\", 0)}",
+            "    elif m == \"autocompact.get\":",
+            "        r = {\"pct\": 0}",
+            "    elif m == \"session.turns\":",
+            "        r = [{\"n\": 1, \"preview\": \"第一条\"}, {\"n\": 2, \"preview\": \"第二条\"}]",
+            "    elif m == \"skills.list\":",
+            "        r = [{\"name\": \"demo\", \"description\": \"Demo skill\", \"path\": \"/tmp/SKILL.md\", \"schedule\": \"\", \"disable_model\": False}]",
+            "    elif m == \"session.send\":",
+            "        print(json.dumps({\"type\":\"response\",\"id\":mid,\"ok\":True,\"result\":{\"session\":req.get(\"session\",\"\"),\"text\":\"ok\"}}), flush=True)",
+            "        continue",
+            "    else:",
+            "        r = \"pong\"",
+            "    print(json.dumps({\"type\":\"response\",\"id\":mid,\"ok\":True,\"result\":r}, ensure_ascii=False), flush=True)",
+        ].joined(separator: "\n")
+        try ("#!/usr/bin/env python3\n" + py).write(to: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        return stub.path
+    }
+
+    @MainActor
+    private func waitUntil(_ timeout: TimeInterval = 5, _ cond: @escaping () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if cond() { return true }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return cond()
+    }
+
+    @MainActor
+    func testLocalSlashCommands() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-slash-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stub = try makeStub(dir)
+        let client = KiwiClient(binary: stub, env: ProcessInfo.processInfo.environment)
+        let store = AppStore(client: client, env: ["CANDY_HOME": dir.path])
+        store.state.current = "s1"
+        store.state.model = "m"
+        store.state.input = "/help"
+        store.send()
+        XCTAssertFalse(store.state.running)
+        XCTAssertTrue(store.state.lines.contains { $0.text.contains("/thinking") && $0.text.contains("/compact") })
+        XCTAssertEqual(store.state.input, "")
+        store.state.input = "/thinking high"
+        store.send()
+        XCTAssertEqual(store.state.thinkingLevel, "high")
+        XCTAssertTrue(store.state.lines.contains { $0.text.contains("思考强度已设为：high") })
+        store.state.input = "/thinking bogus"
+        store.send()
+        XCTAssertEqual(store.state.thinkingLevel, "high")
+        store.state.input = "/model test-model"
+        store.send()
+        XCTAssertEqual(store.state.model, "test-model")
+        store.state.input = "/stats"
+        store.send()
+        XCTAssertTrue(store.state.lines.contains { $0.text.contains("思考强度 high") && $0.text.contains("test-model") })
+        store.state.input = "/unknown-cmd"
+        store.send()
+        XCTAssertTrue(store.state.lines.contains { $0.text.contains("未知命令：/unknown-cmd") })
+        store.state.input = "/clear"
+        store.send()
+        XCTAssertTrue(store.state.lines.isEmpty)
+        client.shutdown()
+    }
+
+    @MainActor
+    func testRpcSlashCommands() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-slash2-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stub = try makeStub(dir)
+        let client = KiwiClient(binary: stub, env: ProcessInfo.processInfo.environment)
+        let store = AppStore(client: client, env: ["CANDY_HOME": dir.path])
+        store.state.current = "s1"
+        store.state.model = "m"
+        store.state.sessions = [SessionRow(id: "s1", title: "旧标题", messages: 2)]
+        store.state.input = "/compact 保留重点"
+        store.send()
+        let compacted = await waitUntil { store.state.lines.contains { $0.text.contains("上下文已压缩") } }
+        XCTAssertTrue(compacted, "\(store.state.lines.map(\.text))")
+        XCTAssertTrue(store.state.lines.contains { $0.text.contains("SUMMARY_TEXT") })
+        store.state.input = "/name 我的会话"
+        store.send()
+        XCTAssertEqual(store.state.sessions.first?.title, "我的会话")
+        let named = await waitUntil { store.state.lines.contains { $0.text.contains("会话已重命名为 我的会话") } }
+        XCTAssertTrue(named)
+        store.state.input = "/autocompact 75"
+        store.send()
+        XCTAssertEqual(store.state.autocompactPct, 75)
+        store.state.input = "/tree"
+        store.send()
+        let turns = await waitUntil { store.state.lines.contains { $0.text.contains("第一条") && $0.text.contains("第二条") } }
+        XCTAssertTrue(turns, "\(store.state.lines.map(\.text))")
+        store.state.input = "/skills"
+        store.send()
+        let skills = await waitUntil { store.state.lines.contains { $0.text.contains("demo") && $0.text.contains("Demo skill") } }
+        XCTAssertTrue(skills, "\(store.state.lines.map(\.text))")
+        // /skill: passes through to kiwi (expanded server-side)
+        store.state.input = "/skill:demo 做事"
+        store.send()
+        let ran = await waitUntil { store.state.lines.contains { $0.kind == .user && $0.text.contains("/skill:demo") } }
+        XCTAssertTrue(ran)
+        _ = await waitUntil { !store.state.running }
+        client.shutdown()
+    }
+}

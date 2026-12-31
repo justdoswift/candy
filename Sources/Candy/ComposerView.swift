@@ -51,6 +51,9 @@ struct ComposerView: View {
                     .padding(.bottom, 8)
             }
             VStack(spacing: 8) {
+                if !slashMatches.isEmpty {
+                    slashPalette
+                }
                 if !store.state.attachments.isEmpty {
                     attachmentStrip
                 }
@@ -139,6 +142,71 @@ struct ComposerView: View {
             return rep.representation(using: .png, properties: [:])
         }
         return nil
+    }
+
+    /// Commands mirrored from kiwi's TUI (plus /skills and /skill:<name>).
+    private static let slashCommands: [(name: String, hint: String, desc: String)] = [
+        ("help", "", "列出可用命令"),
+        ("model", "[provider/model]", "查看或切换模型"),
+        ("thinking", "[level]", "设置思考强度（none/low/medium/high/max）"),
+        ("image", "<路径>", "附加图片"),
+        ("file", "<路径>", "附加文件"),
+        ("new", "", "开始新会话"),
+        ("resume", "[ID]", "恢复历史会话"),
+        ("compact", "[说明]", "压缩对话上下文为摘要"),
+        ("autocompact", "[1-99|off]", "上下文达到阈值时自动压缩"),
+        ("tree", "[序号]", "查看会话树或切回历史消息"),
+        ("fork", "[序号]", "从历史用户消息创建分支"),
+        ("name", "<名称>", "设置会话名称"),
+        ("skills", "", "列出可用 skill"),
+        ("skill:", "<名称> [要求]", "调用 skill（读取 SKILL.md 作为指令）"),
+        ("clear", "", "清空当前对话"),
+        ("stats", "", "显示会话统计"),
+        ("quit", "", "退出"),
+    ]
+
+    private var slashMatches: [(name: String, hint: String, desc: String)] {
+        let text = store.state.input
+        guard text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") else { return [] }
+        let q = String(text.dropFirst()).lowercased()
+        return Self.slashCommands.filter { $0.name.hasPrefix(q) }
+    }
+
+    private var slashPalette: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(Array(slashMatches.enumerated()), id: \.offset) { _, c in
+                Button {
+                    store.state.input = "/" + c.name + (c.hint.isEmpty ? "" : " ")
+                    focused = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("/" + c.name)
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .foregroundStyle(Theme.ink)
+                        if !c.hint.isEmpty {
+                            Text(c.hint)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Theme.muted)
+                        }
+                        Spacer(minLength: 8)
+                        Text(c.desc)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.muted)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Theme.raised.opacity(0.7))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.hair, lineWidth: 1))
+        )
     }
 
     private var placeholderText: String {
@@ -534,7 +602,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.9"
+    static let version = "0.0.10"
 }
 
 /// Live run status rendered beside the composer without rebuilding the
