@@ -35,6 +35,18 @@ public enum TextUtil {
         return out
     }
 
+    /// Formats tenths of tokens/sec like kiwi: 123词元/秒, 1.2K词元/秒.
+    public static func fmtSpeed(_ rate10: Int) -> String {
+        if rate10 <= 0 { return "--" }
+        if rate10 < 9995 { return "\((rate10 + 5) / 10)词元/秒" }
+        if rate10 < 999500 {
+            let kt = (rate10 + 500) / 1000
+            return "\(kt / 10).\(kt % 10)K词元/秒"
+        }
+        let k = (rate10 + 5000) / 10000
+        return "\(k)K词元/秒"
+    }
+
     public static func trimSlash(_ p: String) -> String {
         var s = p
         while s.count > 1 && s.hasSuffix("/") { s.removeLast() }

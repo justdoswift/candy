@@ -74,9 +74,17 @@ public enum EventReducer {
         case "turn.end":
             let pt = Wire.int(object["prompt_tokens"])
             let ct = Wire.int(object["completion_tokens"])
-            let dms = Wire.int(object["duration_ms"])
             if pt > 0 { s.ctxTokens = pt + ct }
-            if dms > 0 && ct > 0 { s.speedTPS = ct * 10000 / dms }
+            let rate = measuredSpeed(
+                output: ct,
+                reasoning: Wire.int(object["reasoning_tokens"]),
+                ms: Wire.int(object["duration_ms"]),
+                ttft: Wire.int(object["ttft_ms"]),
+                think: Wire.int(object["first_reason_ms"]),
+                firstText: Wire.int(object["first_text_ms"]),
+                flow: Wire.int(object["flow_ms"])
+            )
+            if rate > 0 { s.speedRate10 = rate }
         case "error":
             pushError(&s, Wire.string(object["message"]))
         case "run.end":
@@ -102,6 +110,39 @@ public enum EventReducer {
         default:
             break
         }
+    }
+
+    /// Same measured reply speed as kiwi/Sweet (tokens/sec * 10): output tokens
+    /// over the decode window from the first output of any kind to the end,
+    /// with guards against non-streams and bursts. Returns 0 when timing
+    /// cannot tell a speed.
+    static func measuredSpeed(output: Int, reasoning: Int, ms: Int, ttft: Int, think: Int, firstText: Int, flow: Int) -> Int {
+        if ttft == 0 || ms == 0 { return 0 }
+        var tokens = output
+        var start = ttft
+        let from = ttft
+        let answer = output > reasoning ? output - reasoning : 0
+        if reasoning > 0 && firstText > 0 {
+            if think == 0 {
+                tokens = answer
+                start = firstText
+            } else if reasoning > output {
+                return 0
+            } else if think < start {
+                start = think
+            }
+        }
+        if start >= ms { return 0 }
+        let w = ms - start
+        if tokens == 0 || w < 100 || tokens * 1000 > 10000 * w { return 0 }
+        let tail = ms > from ? ms - from : 0
+        if flow > 0 && flow * 4 < tail { return 0 }
+        if w < 1000 && start > 4 * w { return 0 }
+        if reasoning > 0 && firstText > 0 {
+            let ftDelta = firstText > ttft ? firstText - ttft : 0
+            if answer * ftDelta > 20 * reasoning * tail { return 0 }
+        }
+        return tokens * 10000 / w
     }
 
     static func bumpTool(_ c: inout ToolCounts, _ name: String) {

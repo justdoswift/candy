@@ -40,7 +40,25 @@ final class ProtocolTests: XCTestCase {
         var s = AppState()
         EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"turn.end\",\"turn\":1,\"depth\":0,\"prompt_tokens\":7300,\"completion_tokens\":91,\"duration_ms\":1500,\"ttft_ms\":300}")!)
         XCTAssertEqual(s.ctxTokens, 7391)
-        XCTAssertEqual(s.speedTPS, 606)
+        // 91 tokens over the decode window (1500 - 300 = 1200 ms) = 75.8 tok/s -> 758 tenths.
+        XCTAssertEqual(s.speedRate10, 758)
+        XCTAssertEqual(TextUtil.fmtSpeed(s.speedRate10), "76词元/秒")
+    }
+
+    func testSpeedGuardsAndFormatting() {
+        // No ttft / zero duration -> unknown.
+        XCTAssertEqual(EventReducer.measuredSpeed(output: 50, reasoning: 0, ms: 1000, ttft: 0, think: 0, firstText: 0, flow: 0), 0)
+        XCTAssertEqual(EventReducer.measuredSpeed(output: 50, reasoning: 0, ms: 0, ttft: 100, think: 0, firstText: 0, flow: 0), 0)
+        // Reasoning then answer: measures answer tokens from first text.
+        let r = EventReducer.measuredSpeed(output: 300, reasoning: 200, ms: 5000, ttft: 200, think: 0, firstText: 2500, flow: 0)
+        XCTAssertEqual(r, 400) // 100 tokens / 2.5s = 40 tok/s
+        XCTAssertEqual(TextUtil.fmtSpeed(400), "40词元/秒")
+        // Implausible burst guard.
+        XCTAssertEqual(EventReducer.measuredSpeed(output: 20000, reasoning: 0, ms: 1000, ttft: 100, think: 0, firstText: 0, flow: 0), 0)
+        // Non-stream (flow only at the tail) guard.
+        XCTAssertEqual(EventReducer.measuredSpeed(output: 100, reasoning: 0, ms: 5000, ttft: 200, think: 0, firstText: 0, flow: 500), 0)
+        XCTAssertEqual(TextUtil.fmtSpeed(1234), "123词元/秒")
+        XCTAssertEqual(TextUtil.fmtSpeed(12345), "1.2K词元/秒")
     }
 
     func testErrorsClassifiedWithNextStep() {

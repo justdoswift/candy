@@ -31,7 +31,7 @@ enum SnapshotRunner {
         s.models = [ModelRow(id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000)]
         s.ctxTokens = 4450
         s.ctxWindow = 1000000
-        s.speedTPS = 423
+        s.speedRate10 = 4230
         s.sessionMeta = [
             "s-1": SessionMeta(project: "/tmp/Candy", place: .active),
             "s-2": SessionMeta(project: "/tmp/Candy", place: .active),

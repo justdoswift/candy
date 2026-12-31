@@ -411,7 +411,7 @@ public final class AppStore: ObservableObject {
             let ctxs = state.ctxWindow > 0 ? "\(state.ctxTokens)/\(state.ctxWindow)" : "-"
             let th = state.thinkingLevel.isEmpty ? "未设置" : state.thinkingLevel
             let ac = state.autocompactPct > 0 ? "\(state.autocompactPct)%" : "关闭"
-            note("会话 \(sid)\n名称 \(nm)\n模型 \(state.model) · 思考强度 \(th)\n上下文 \(ctxs) · 速度 \(state.speedTPS) 词元/秒 · 自动压缩 \(ac)")
+            note("会话 \(sid)\n名称 \(nm)\n模型 \(state.model) · 思考强度 \(th)\n上下文 \(ctxs) · 速度 \(TextUtil.fmtSpeed(state.speedRate10)) · 自动压缩 \(ac)")
         case "skills":
             let box = self
             Task { await box.showSkills() }
@@ -540,7 +540,7 @@ public final class AppStore: ObservableObject {
         state.thinkingTokens = 0
         state.thinkCJK = 0
         state.thinkOther = 0
-        state.speedTPS = 0
+        state.speedRate10 = 0
         state.runStartedAt = Date()
         state.activity = "正在发送"
         if state.current.isEmpty {

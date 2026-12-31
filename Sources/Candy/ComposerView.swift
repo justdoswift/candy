@@ -209,22 +209,11 @@ struct ComposerView: View {
         )
     }
 
-    private var placeholderText: String {
-        guard store.state.running, store.state.input.isEmpty else { return "问 kiwi 关于这个代码库…" }
-        return RunningStatusText.format(
-            activity: store.state.activity,
-            startedAt: store.state.runStartedAt,
-            thinkingTokens: store.state.thinkingTokens,
-            now: Date()
-        )
-    }
-
     @ViewBuilder private var input: some View {
-        let showStatus = store.state.running && store.state.input.isEmpty
-        let prompt = Text(showStatus ? "" : "问 kiwi 关于这个代码库…")
+        let prompt = Text("问 kiwi 关于这个代码库…")
             .foregroundStyle(Theme.placeholder)
         if SnapshotContext.isRendering {
-            Text(store.state.input.isEmpty ? placeholderText : store.state.input)
+            Text(store.state.input.isEmpty ? "问 kiwi 关于这个代码库…" : store.state.input)
                 .font(.system(size: 14))
                 .foregroundStyle(store.state.input.isEmpty ? Theme.placeholder : Theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
@@ -240,11 +229,6 @@ struct ComposerView: View {
                     .onSubmit { if store.state.running { store.steer() } else { store.send() } }
                     .padding(.horizontal, 2)
                     .frame(minHeight: 24)
-                if showStatus {
-                    RunningStatusText(activity: store.state.activity, startedAt: store.state.runStartedAt, thinkingTokens: store.state.thinkingTokens)
-                        .padding(.horizontal, 2)
-                        .allowsHitTesting(false)
-                }
             }
         }
     }
@@ -437,10 +421,10 @@ struct ComposerView: View {
     private var speedBadge: some View {
         Image(systemName: "speedometer")
             .font(.system(size: 15, weight: .regular))
-            .foregroundStyle(store.state.speedTPS > 0 ? Theme.accent : Theme.muted)
+            .foregroundStyle(store.state.speedRate10 > 0 ? Theme.accent : Theme.muted)
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
-            .fastTooltip("速度 \(store.state.speedTPS) tok/s")
+            .fastTooltip(store.state.speedRate10 > 0 ? "速度 \(TextUtil.fmtSpeed(store.state.speedRate10))" : "速度 --")
     }
 
     private var sendButton: some View {
@@ -602,38 +586,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.11"
-}
-
-/// Live run status rendered beside the composer without rebuilding the
-/// TextField every second. Mirrors Sweet / kiwi's TUI:
-/// 正在等待模型响应 · 3秒 / 正在思考 · 12秒 · 1,234 词元 / 正在运行 codemode · 1秒.
-struct RunningStatusText: View {
-    let activity: String
-    let startedAt: Date?
-    let thinkingTokens: Int
-
-    static func format(activity: String, startedAt: Date?, thinkingTokens: Int, now: Date) -> String {
-        let name = activity.isEmpty ? "正在思考" : activity
-        let secs = startedAt.map { max(0, Int(now.timeIntervalSince($0))) } ?? 0
-        let time = secs >= 60
-            ? "\(secs / 60)分" + String(format: "%02d", secs % 60) + "秒"
-            : "\(secs)秒"
-        var out = "\(name) · \(time)"
-        if (name == "正在思考" || name == "正在回答") && thinkingTokens > 0 {
-            out += " · \(TextUtil.fmtThousands(thinkingTokens)) 词元"
-        }
-        return out
-    }
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            Text(Self.format(activity: activity, startedAt: startedAt, thinkingTokens: thinkingTokens, now: context.date))
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.muted)
-                .lineLimit(1)
-        }
-    }
+    static let version = "0.0.12"
 }
 
 /// Accepts files dragged onto the composer; skipped in offscreen snapshots

@@ -7,21 +7,26 @@ struct TranscriptView: View {
     @EnvironmentObject private var themes: ThemeController
 
     @ViewBuilder private var content: some View {
-        if store.state.lines.isEmpty {
-            Color.clear.frame(maxWidth: .infinity, minHeight: 1)
-        } else {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            if store.state.lines.isEmpty {
+                Color.clear.frame(maxWidth: .infinity, minHeight: 1)
+            } else {
                 ForEach(Array(store.state.lines.enumerated()), id: \.element.id) { idx, ln in
                     let lastAssistant = store.state.lines.lastIndex(where: { $0.kind == .assistant })
-                    LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, thinking: store.state.running && idx == store.state.lines.count - 1 && ln.kind == .assistant && ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
+                    LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
                         .equatable()
                         .id(ln.id)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 28)
-            .padding(.bottom, 16 + bottomInset)
+            if store.state.running {
+                LoadingIndicator()
+                    .padding(.top, 8)
+                    .padding(.leading, 2)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 28)
+        .padding(.bottom, 16 + bottomInset)
     }
 
     var body: some View {
@@ -107,14 +112,13 @@ struct LineRowView: View, Equatable {
     let prevKind: LineKind?
     let idx: Int
     let fresh: Bool
-    var thinking: Bool = false
     var streaming: Bool = false
     var themeID: String = ""
     @State private var highlight: Bool = true
 
     nonisolated static func == (lhs: LineRowView, rhs: LineRowView) -> Bool {
         lhs.line == rhs.line && lhs.prevKind == rhs.prevKind && lhs.idx == rhs.idx
-            && lhs.fresh == rhs.fresh && lhs.thinking == rhs.thinking && lhs.streaming == rhs.streaming
+            && lhs.fresh == rhs.fresh && lhs.streaming == rhs.streaming
             && lhs.themeID == rhs.themeID
     }
 
@@ -243,11 +247,7 @@ struct LineRowView: View, Equatable {
 
     @ViewBuilder private var content: some View {
         if line.kind == .assistant {
-            if thinking {
-                ThinkingIndicator()
-            } else {
-                MarkdownTextView(text: line.text, streaming: streaming, highlight: fresh && highlight)
-            }
+            MarkdownTextView(text: line.text, streaming: streaming, highlight: fresh && highlight)
         } else if line.kind == .tool || line.kind == .toolActive {
             // Sweet-style one-line tool summary (运行了 1 个命令，查看了 2 个文件 …).
             Text(line.text)
@@ -281,23 +281,20 @@ struct LineRowView: View, Equatable {
     }
 }
 
-/// Waiting-for-first-token indicator shown under the user's message.
-struct ThinkingIndicator: View {
+/// Left-aligned loading icon shown at the bottom of the transcript while a
+/// turn is running (no text).
+struct LoadingIndicator: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 6) {
-                HStack(spacing: 4) {
-                    ForEach(0..<3, id: \.self) { i in
-                        let wave = max(0, sin(t * 4.2 - Double(i) * 0.9))
-                        Circle()
-                            .fill(Theme.accent.opacity(0.35 + 0.65 * wave))
-                            .frame(width: 5, height: 5)
-                            .scaleEffect(0.8 + 0.35 * wave)
-                    }
-                }
-            }
-            .frame(height: 22)
+            let angle = (t * 300).truncatingRemainder(dividingBy: 360)
+            Circle()
+                .trim(from: 0, to: 0.28)
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                .frame(width: 14, height: 14)
+                .rotationEffect(.degrees(angle))
         }
+        .frame(width: 16, height: 16)
+        .accessibilityLabel("加载中")
     }
 }

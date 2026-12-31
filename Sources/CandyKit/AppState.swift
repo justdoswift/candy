@@ -48,7 +48,8 @@ public struct SessionRuntime: Sendable, Equatable {
     public var newAssistantLine: Bool = false
     public var newest: Int = -1
     public var ctxTokens: Int = 0
-    public var speedTPS: Int = 0
+    /// Measured reply speed in tenths of tokens/sec (0 = unknown).
+    public var speedRate10: Int = 0
 
     public init() {}
 }
@@ -163,9 +164,9 @@ public struct AppState: Sendable {
         get { runtimes[current]?.ctxTokens ?? 0 }
         set { runtimes[current, default: SessionRuntime()].ctxTokens = newValue }
     }
-    public var speedTPS: Int {
-        get { runtimes[current]?.speedTPS ?? 0 }
-        set { runtimes[current, default: SessionRuntime()].speedTPS = newValue }
+    public var speedRate10: Int {
+        get { runtimes[current]?.speedRate10 ?? 0 }
+        set { runtimes[current, default: SessionRuntime()].speedRate10 = newValue }
     }
 
     /// True once bootstrap finished loading the first session (hides the
