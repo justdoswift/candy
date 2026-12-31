@@ -85,6 +85,7 @@ enum SnapshotRunner {
                 Line(kind: .user, marker: "❯", text: "写一段 swift"),
                 Line(kind: .assistant, marker: " ", text: "好的：\n\n\u{60}\u{60}\u{60}swift\nstruct Foo {\n  let x = 42\n  func run() -> String {\n    // comment\n    return \"hi\"\n  }\n}\n\u{60}\u{60}\u{60}\n\n- 列表 **粗体** `inline`"),
             ]
+            s.lines[1].dividerBefore = true
             s.newest = 1
         case "streaming":
             s.running = true

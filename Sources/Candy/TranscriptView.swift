@@ -169,13 +169,15 @@ struct LineRowView: View, Equatable {
                     .padding(.leading, 13)
                     .padding(.trailing, 10)
                     .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .fixedSize(horizontal: false, vertical: true)
             .background(
                 RoundedRectangle(cornerRadius: 6)
                     .fill(fresh && highlight ? Theme.accent.opacity(0.18) : .clear)
+                    .padding(.horizontal, -4)
+                    .padding(.vertical, -2)
             )
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, padTop)
             .task(id: fresh) {
                 guard fresh else { return }
@@ -184,20 +186,35 @@ struct LineRowView: View, Equatable {
                 withAnimation(.easeOut(duration: 0.35)) { highlight = false }
             }
         } else {
-            HStack(alignment: .top, spacing: 6) {
-                Text(line.marker)
-                    .font(.system(size: fontSize, design: .monospaced))
-                    .foregroundStyle(markerColor)
-                    .frame(width: 18, alignment: .leading)
-                content
+            VStack(alignment: .leading, spacing: 0) {
+                if line.dividerBefore {
+                    Rectangle()
+                        .fill(Theme.hair)
+                        .frame(height: 1)
+                        .padding(.top, 14)
+                        .padding(.bottom, 12)
+                }
+                HStack(alignment: .top, spacing: 6) {
+                    Text(line.marker)
+                        .font(.system(size: fontSize, design: .monospaced))
+                        .foregroundStyle(markerColor)
+                        .frame(width: 18, alignment: .leading)
+                    if line.kind == .assistant {
+                        content
+                    } else {
+                        content
+                            .background(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(fresh && highlight ? Theme.accent.opacity(0.18) : .clear)
+                                    .padding(.horizontal, -6)
+                                    .padding(.vertical, -2)
+                            )
+                    }
+                }
+                .padding(.top, line.dividerBefore ? 0 : padTop)
+                .padding(.leading, line.kind == .nested ? 14 : 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.top, padTop)
-            .padding(.leading, line.kind == .nested ? 14 : 0)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(fresh && highlight ? Theme.accent.opacity(0.18) : .clear)
-            )
             .task(id: fresh) {
                 guard fresh else { return }
                 highlight = true
@@ -212,7 +229,7 @@ struct LineRowView: View, Equatable {
             if thinking {
                 ThinkingIndicator()
             } else {
-                MarkdownTextView(text: line.text, streaming: streaming)
+                MarkdownTextView(text: line.text, streaming: streaming, highlight: fresh && highlight)
             }
         } else if line.kind == .tool || line.kind == .toolActive {
             // Sweet-style one-line tool summary (运行了 1 个命令，查看了 2 个文件 …).
@@ -243,7 +260,6 @@ struct LineRowView: View, Equatable {
                 .font(.system(size: fontSize, design: .monospaced))
                 .foregroundStyle(contentColor)
                 .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

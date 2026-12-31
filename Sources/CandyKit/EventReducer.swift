@@ -31,6 +31,7 @@ public enum EventReducer {
             let depth = Wire.int(object["depth"])
             if depth == 0 && !name.isEmpty { s.toolName = name }
             s.toolCounts.running += 1
+            s.runHadTools = true
             s.newAssistantLine = true
         case "tool.end":
             let ok = Wire.bool(object["ok"], fallback: true)
@@ -56,6 +57,7 @@ public enum EventReducer {
                 bumpTool(&s.toolCounts, Wire.string(object["name"]))
             }
             if s.toolCounts.running == 0 { s.toolName = "" }
+            s.runHadTools = true
             s.newAssistantLine = true
             let err = Wire.string(object["error"])
             if !err.isEmpty {
@@ -70,6 +72,18 @@ public enum EventReducer {
         case "error":
             pushError(&s, Wire.string(object["message"]))
         case "run.end":
+            // Sweet's conclusionDivider: the final answer gets a dim rule above
+            // it when the run had tool calls or earlier progress updates.
+            let nonEmpty = s.lines.filter {
+                $0.kind == .assistant && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            if s.runHadTools || nonEmpty.count > 1,
+               let last = s.lines.lastIndex(where: {
+                   $0.kind == .assistant && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+               }) {
+                s.lines[last].dividerBefore = true
+            }
+            s.runHadTools = false
             let turns = Wire.int(object["turns"])
             let ms = Wire.int(object["elapsed_ms"])
             let pt = Wire.int(object["prompt_tokens"])

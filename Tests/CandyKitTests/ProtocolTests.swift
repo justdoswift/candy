@@ -181,4 +181,28 @@ final class ProtocolTests: XCTestCase {
         XCTAssertGreaterThan(deltas[1].1.timeIntervalSince(deltas[0].1), 0.25)
         _ = start
     }
+
+    func testFinalAnswerDividerAfterToolsAndProgress() {
+        var s = AppState()
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"turn.start\",\"turn\":1,\"depth\":0}")!)
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"text.delta\",\"text\":\"先看看目录\"}")!)
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"tool.start\",\"turn\":1,\"depth\":0,\"id\":\"c1\",\"name\":\"codemode\",\"args\":\"{}\"}")!)
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"tool.end\",\"turn\":1,\"depth\":0,\"id\":\"c1\",\"name\":\"codemode\",\"ok\":true,\"duration_ms\":5,\"output\":\"\",\"error\":\"\",\"nested\":[]}")!)
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"text.delta\",\"text\":\"结论如下\"}")!)
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"run.end\",\"turns\":1,\"elapsed_ms\":500,\"prompt_tokens\":10,\"completion_tokens\":5,\"tool_calls\":1,\"error\":\"\"}")!)
+        let assistants = s.lines.filter { $0.kind == .assistant }
+        XCTAssertEqual(assistants.count, 2)
+        XCTAssertFalse(assistants[0].dividerBefore)
+        XCTAssertTrue(assistants[1].dividerBefore)
+    }
+
+    func testPlainAnswerHasNoDivider() {
+        var s = AppState()
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"turn.start\",\"turn\":1,\"depth\":0}")!)
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"text.delta\",\"text\":\"直接回答\"}")!)
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"run.end\",\"turns\":1,\"elapsed_ms\":500,\"prompt_tokens\":10,\"completion_tokens\":5,\"tool_calls\":0,\"error\":\"\"}")!)
+        let assistants = s.lines.filter { $0.kind == .assistant }
+        XCTAssertEqual(assistants.count, 1)
+        XCTAssertFalse(assistants[0].dividerBefore)
+    }
 }

@@ -41,6 +41,8 @@ public struct AppState: Sendable {
     public var toolName: String = ""
     /// Per-turn tool tally (drives the running-tool status label).
     public var toolCounts: ToolCounts = ToolCounts()
+    /// True when the current run invoked any tool (decides the final-answer divider).
+    public var runHadTools: Bool = false
     /// Set after a tool call so the next text delta opens a new assistant line
     /// instead of being appended to the previous turn's answer.
     public var newAssistantLine: Bool = false

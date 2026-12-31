@@ -288,6 +288,7 @@ public final class AppStore: ObservableObject {
         state.attachments = []
         state.lines = []
         state.newAssistantLine = false
+        state.runHadTools = false
         state.newest = -1
         state.pending = .load
         let req = Wire.requestLoad(id: client.nextID(), session: id)
@@ -341,6 +342,7 @@ public final class AppStore: ObservableObject {
             state.current = ""
             state.lines = []
         state.newAssistantLine = false
+        state.runHadTools = false
             state.newest = -1
         }
         state.idleExpanded = true
@@ -357,6 +359,7 @@ public final class AppStore: ObservableObject {
             state.current = ""
             state.lines = []
         state.newAssistantLine = false
+        state.runHadTools = false
             state.newest = -1
         }
         saveMeta()
@@ -383,6 +386,7 @@ public final class AppStore: ObservableObject {
             state.current = ""
             state.lines = []
         state.newAssistantLine = false
+        state.runHadTools = false
             state.newest = -1
         }
         SessionFiles.delete(id: id, env: env)
@@ -479,6 +483,7 @@ public final class AppStore: ObservableObject {
                         state.current = sid
                         state.lines = []
                         state.newAssistantLine = false
+                        state.runHadTools = false
                         state.newest = -1
                         registerNewSession(sid)
                     }

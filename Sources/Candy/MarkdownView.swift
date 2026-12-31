@@ -116,7 +116,6 @@ enum MarkdownRenderer {
                 var piece = AttributedString(current)
                 if isCode {
                     piece.font = .system(size: max(11, size - 1.5), design: .monospaced)
-                    piece.backgroundColor = Theme.ink.opacity(0.09)
                     piece.foregroundColor = ink
                 } else if currentCJK == true {
                     piece.font = ReadingFont.chinese(size: size, weight: effWeight, italic: isItalic)
@@ -202,7 +201,6 @@ enum MarkdownRenderer {
                         var piece = AttributedString(seg.text)
                         piece.font = ReadingFont.latin(size: codeSize, mono: true)
                         piece.foregroundColor = CodeSyntax.color(seg.kind)
-                        piece.backgroundColor = Theme.ink.opacity(0.07)
                         out.append(piece)
                     }
                     appendText(i == lines.count - 1 ? "\n\n" : "\n", font: ReadingFont.latin(size: codeSize, mono: true), color: ink2)
@@ -366,6 +364,8 @@ struct MarkdownTextView: View {
     /// starts it keeps catching up on its own even after the run ends, so a
     /// burst of deltas that all arrive at once still reads as streaming.
     var streaming: Bool = false
+    /// Warm highlight behind a freshly arrived message; hugs the text bounds.
+    var highlight: Bool = false
     @State private var revealed: Int = Int.max
     @State private var revealTask: Task<Void, Never>?
 
@@ -384,6 +384,12 @@ struct MarkdownTextView: View {
         .lineSpacing(7)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(highlight ? Theme.accent.opacity(0.18) : .clear)
+                .padding(.horizontal, -6)
+                .padding(.vertical, -2)
+        )
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             if streaming && !SnapshotContext.isRendering {
