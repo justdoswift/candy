@@ -11,7 +11,7 @@ struct SettingsItemSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *), !SnapshotContext.isRendering {
             if selected {
-                content.glassEffect(.regular.tint(Theme.accent.opacity(0.10)).interactive(), in: RoundedRectangle(cornerRadius: radius))
+                content.glassEffect(.regular.tint(Theme.accent.opacity(0.05)).interactive(), in: RoundedRectangle(cornerRadius: radius))
             } else {
                 // Hover stays a quiet tinted fill, never competing with the selected glass.
                 content.background(
@@ -23,7 +23,7 @@ struct SettingsItemSurface: ViewModifier {
             content.background(
                 RoundedRectangle(cornerRadius: radius)
                     .fill(
-                        selected ? Theme.accent.opacity(0.09)
+                        selected ? Theme.accent.opacity(0.06)
                         : (hovered ? Theme.ink.opacity(0.04) : .clear)
                     )
             )
@@ -160,7 +160,9 @@ struct SettingsOverlay: View {
             sectionHeader("深色").padding(.top, 8)
             ForEach(dark) { t in themeRow(t) }
         }
-        if SnapshotContext.isRendering { list } else { ScrollView { list } }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 2)
+        if SnapshotContext.isRendering { list } else { ScrollView { list }.padding(.horizontal, -5) }
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -240,7 +242,9 @@ struct SettingsOverlay: View {
                     .fastTooltip(m.id)
                 }
             }
-            if SnapshotContext.isRendering { list } else { ScrollView { list } }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            if SnapshotContext.isRendering { list } else { ScrollView { list }.padding(.horizontal, -5) }
         }
     }
 
@@ -294,7 +298,9 @@ struct SettingsOverlay: View {
                     }
                 }
             }
-            if SnapshotContext.isRendering { list } else { ScrollView { list } }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            if SnapshotContext.isRendering { list } else { ScrollView { list }.padding(.horizontal, -5) }
         }
     }
 

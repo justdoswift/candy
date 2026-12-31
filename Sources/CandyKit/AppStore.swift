@@ -21,6 +21,41 @@ public final class AppStore: ObservableObject {
         self.appVersion = appVersion
         self.state = AppState()
         self.binaryLabel = client.versionLabel
+        // Seed the last known model so the first frame already shows it and
+        // the chip does not jump when bootstrap answers.
+        if let cached = AppStore.cachedModel(env: env) {
+            self.state.model = cached
+        }
+    }
+
+    static func settingsPath(env: [String: String]) -> String {
+        let d = TextUtil.projectsDir(env: env)
+        return d.isEmpty ? "" : d + "/settings.json"
+    }
+
+    static func cachedModel(env: [String: String]) -> String? {
+        let file = settingsPath(env: env)
+        guard !file.isEmpty, let data = FileManager.default.contents(atPath: file),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let model = obj["model"] as? String, !model.isEmpty else { return nil }
+        return model
+    }
+
+    static func cacheModel(_ model: String, env: [String: String]) {
+        let file = settingsPath(env: env)
+        guard !file.isEmpty, !model.isEmpty else { return }
+        let dir = (file as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        var obj: [String: Any] = [:]
+        if let data = FileManager.default.contents(atPath: file),
+           let existing = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            obj = existing
+        }
+        if (obj["model"] as? String) == model { return }
+        obj["model"] = model
+        if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: file), options: .atomic)
+        }
     }
 
     public var readyUpdate: (info: UpdateInfo, app: URL)? {
@@ -93,7 +128,11 @@ public final class AppStore: ObservableObject {
         }
         if let obj = Wire.parse(r4) {
             state.models = Wire.models(fromResponse: obj)
-            state.model = Wire.resultString(obj, key: "current")
+            let resolved = Wire.resultString(obj, key: "current")
+            if !resolved.isEmpty {
+                state.model = resolved
+                AppStore.cacheModel(resolved, env: env)
+            }
             if let m = state.models.first(where: { $0.id == state.model }) { state.ctxWindow = m.context }
         }
         if let first = state.sessions.first {
@@ -300,6 +339,7 @@ public final class AppStore: ObservableObject {
 
     public func selectModel(_ id: String) {
         state.model = id
+        AppStore.cacheModel(id, env: env)
         state.modelMenu = false
         state.infoOpen = false
         if let m = state.models.first(where: { $0.id == id }) { state.ctxWindow = m.context }
