@@ -146,7 +146,6 @@ struct ComposerView: View {
             if store.state.running { store.stop() } else { store.send() }
         } label: {
             ZStack {
-                Circle().fill(sendBackground)
                 if store.state.running {
                     Image(systemName: "square.fill")
                         .font(.system(size: 10))
@@ -158,15 +157,34 @@ struct ComposerView: View {
                 }
             }
             .frame(width: 32, height: 32)
+            .modifier(GlassSendCircle(active: store.state.canSend, running: store.state.running))
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(store.state.running ? "停止" : "发送")
     }
+}
 
-    private var sendBackground: Color {
-        if store.state.running { return Color(hex: 0x1F1E1C, alpha: 18/255) }
-        if store.state.canSend { return Theme.accent }
-        return Color(hex: 0x1F1E1C, alpha: 15/255)
+/// Interactive Liquid Glass send/stop circle; tinted accent when ready to send.
+struct GlassSendCircle: ViewModifier {
+    let active: Bool
+    let running: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *), !SnapshotContext.isRendering {
+            if active && !running {
+                content.glassEffect(.regular.tint(Theme.accent).interactive(), in: Circle())
+            } else {
+                content.glassEffect(.regular.interactive(), in: Circle())
+            }
+        } else {
+            content.background(
+                Circle().fill(
+                    running ? Color(hex: 0x1F1E1C, alpha: 18/255)
+                    : (active ? Theme.accent : Color(hex: 0x1F1E1C, alpha: 15/255))
+                )
+            )
+        }
     }
 }
 

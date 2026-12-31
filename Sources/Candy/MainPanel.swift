@@ -14,7 +14,7 @@ struct MainPanel: View {
             let narrow = geo.size.width < 620
             VStack(spacing: 0) {
                 header(narrow: narrow, collapsed: store.state.sideCollapsed)
-                    .padding(.top, 5)
+                    .padding(.top, 2)
                     .padding(.leading, store.state.sideCollapsed ? 134 : (narrow ? 17 : 21))
                     .padding(.trailing, narrow ? 17 : 21)
                 VStack(spacing: 0) {
@@ -44,46 +44,54 @@ struct MainPanel: View {
     }
 
     private func header(narrow: Bool, collapsed: Bool) -> some View {
-        HStack(spacing: 8) {
-            // App icon + session name
-            ZStack {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(Theme.ink)
-                Image(systemName: "terminal.fill")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(Color.white)
+        HStack(spacing: 4) {
+            // Title strip: icon + session name (Gexi header chip: 22 high, pad 6, gap 4)
+            HStack(spacing: 4) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 3.5)
+                        .fill(Theme.ink)
+                    Image(systemName: "terminal.fill")
+                        .font(.system(size: 7, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                }
+                .frame(width: 14, height: 14)
+                Text(store.state.panelTitle)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(store.state.panelTitle)
             }
-            .frame(width: 16, height: 16)
-            Text(store.state.panelTitle)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .layoutPriority(0)
-                .help(store.state.panelTitle)
+            .padding(.horizontal, 6)
+            .frame(height: 22)
+            .layoutPriority(0)
 
             if !store.state.repo.isEmpty {
-                HStack(spacing: 3) {
+                HStack(spacing: 5) {
                     Image(systemName: "arrow.triangle.branch")
                         .font(.system(size: 10, weight: .regular))
                     Text(store.state.repo)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11))
                         .lineLimit(1)
                 }
                 .foregroundStyle(Theme.muted)
+                .padding(.horizontal, 7)
+                .frame(height: 22)
                 .fixedSize()
                 .help("git 仓库：\(store.state.repo)")
             }
             if !store.state.cwd.isEmpty {
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     Image(systemName: "folder")
                         .font(.system(size: 10, weight: .regular))
                     Text(TextUtil.abbreviatePath(store.state.cwd))
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
                 .foregroundStyle(Theme.muted)
+                .padding(.horizontal, 7)
+                .frame(height: 22)
                 .layoutPriority(1)
                 .help(store.state.cwd)
             }
@@ -102,16 +110,15 @@ struct MainPanel: View {
                 Image(systemName: publishing ? "ellipsis" : "paperplane")
                     .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(Theme.ink)
-                    .frame(width: 22)
-                    .modifier(HoverGlassRect(hovered: hoverPublish, radius: 5, height: 16))
-                    .contentShape(Rectangle())
+                    .modifier(HoverGlassCircle(hovered: hoverPublish, diameter: 22))
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .onHover { hoverPublish = $0 }
             .disabled(publishing)
             .help("发布")
         }
-        .frame(height: 16)
+        .frame(height: 22)
         .contentShape(Rectangle())
         .background(SnapshotContext.isRendering ? AnyView(Color.clear) : AnyView(WindowDragHandle()))
         .onTapGesture(count: 2) { zoomWindow() }
