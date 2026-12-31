@@ -218,7 +218,7 @@ struct ComposerView: View {
             Image(systemName: "paperclip")
                 .font(.system(size: 13, weight: .regular))
                 .foregroundStyle(Theme.muted)
-                .modifier(HoverGlassCircle(hovered: hoverAttach, diameter: 24))
+                .modifier(HoverGlassCircle(hovered: hoverAttach, diameter: 28))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -240,11 +240,11 @@ struct ComposerView: View {
 
     private var toolbar: some View {
         HStack(spacing: 6) {
-            attachButton
             modelChip
-            Spacer(minLength: 8)
             contextRing
             speedBadge
+            Spacer(minLength: 8)
+            attachButton
             sendButton
         }
         .frame(height: 28)
@@ -328,16 +328,18 @@ struct ComposerView: View {
                     .rotationEffect(.degrees(-90))
             }
         }
-        .frame(width: 14, height: 14)
-        .frame(width: 20, height: 24)
+        .frame(width: 16, height: 16)
+        .frame(width: 24, height: 24)
+        .contentShape(Circle())
         .fastTooltip("上下文 \(store.state.ctxTokens) / \(store.state.ctxWindow)")
     }
 
     private var speedBadge: some View {
         Image(systemName: "speedometer")
-            .font(.system(size: 13, weight: .regular))
+            .font(.system(size: 15, weight: .regular))
             .foregroundStyle(store.state.speedTPS > 0 ? Theme.accent : Theme.muted)
-            .frame(width: 20, height: 24)
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
             .fastTooltip("速度 \(store.state.speedTPS) tok/s")
     }
 
