@@ -192,6 +192,8 @@ public final class AppStore: ObservableObject {
             }
             state.branch = GitBranch.current(cwd: state.cwd)
         }
+        let r6 = await controlCall(Wire.requestSkills(id: 6))
+        if let obj = Wire.parse(r6) { state.skills = Wire.skills(fromResponse: obj) }
         let r5 = await controlCall(Wire.requestAutocompactGet(id: 5))
         if let obj = Wire.parse(r5), let res = obj["result"] as? [String: Any] {
             state.autocompactPct = Wire.int(res["pct"])

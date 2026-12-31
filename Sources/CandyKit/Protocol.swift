@@ -53,6 +53,15 @@ public enum Wire {
         }
     }
 
+    public static func skills(fromResponse object: [String: Any]) -> [SkillRow] {
+        guard let arr = object["result"] as? [[String: Any]] else { return [] }
+        return arr.compactMap { el in
+            let name = string(el["name"])
+            guard !name.isEmpty else { return nil }
+            return SkillRow(name: name, description: string(el["description"]))
+        }
+    }
+
     public static func resultString(_ object: [String: Any], key: String) -> String {
         guard let result = object["result"] as? [String: Any] else { return "" }
         return string(result[key])

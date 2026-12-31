@@ -2,6 +2,46 @@ import XCTest
 @testable import CandyKit
 
 final class SlashTests: XCTestCase {
+    func testSlashCommandParseAndOptions() {
+        XCTAssertNil(SlashCommands.parse("/thi"))
+        XCTAssertNil(SlashCommands.parse("hello"))
+        let t = SlashCommands.parse("/thinking")
+        XCTAssertEqual(t?.cmd, "thinking")
+        XCTAssertEqual(t?.arg, "")
+        let h = SlashCommands.parse("/thinking high")
+        XCTAssertEqual(h?.cmd, "thinking")
+        XCTAssertEqual(h?.arg, "high")
+        let sk = SlashCommands.parse("/skill:demo do it")
+        XCTAssertEqual(sk?.cmd, "skill:")
+        XCTAssertEqual(sk?.arg, "demo do it")
+        XCTAssertEqual(SlashCommands.parse("/help")?.cmd, "help")
+
+        var st = AppState()
+        st.input = "/thinking"
+        let think = SlashCommands.options(cmd: "thinking", state: st)
+        XCTAssertEqual(think.map(\.value), ["none", "low", "medium", "high", "max"])
+        st.input = "/thinking hi"
+        XCTAssertEqual(SlashCommands.options(cmd: "thinking", state: st).map(\.value), ["high"])
+        st.input = "/autocompact 7"
+        XCTAssertEqual(SlashCommands.options(cmd: "autocompact", state: st).map(\.value), ["70"])
+        st.models = [ModelRow(id: "a/one", context: 1), ModelRow(id: "b/two", context: 2)]
+        st.input = "/model "
+        XCTAssertEqual(SlashCommands.options(cmd: "model", state: st).map(\.value), ["a/one", "b/two"])
+        st.skills = [SkillRow(name: "bosskill", description: "work"), SkillRow(name: "other", description: "x")]
+        st.input = "/skill:bo"
+        XCTAssertEqual(SlashCommands.options(cmd: "skill:", state: st).map(\.value), ["bosskill"])
+        // Manual values not in the dropdown still pass through untouched.
+        let picked = SlashCommands.pick(cmd: "thinking", value: "high")
+        XCTAssertEqual(picked.text, "/thinking high")
+        XCTAssertTrue(picked.execute)
+        let sp = SlashCommands.pick(cmd: "skill:", value: "bosskill")
+        XCTAssertEqual(sp.text, "/skill:bosskill ")
+        XCTAssertFalse(sp.execute)
+        let manual = SlashCommands.pick(cmd: "model", value: "custom/not-listed")
+        XCTAssertEqual(manual.text, "/model custom/not-listed")
+        XCTAssertTrue(manual.execute)
+    }
+
     private func makeStub(_ dir: URL) throws -> String {
         let stub = dir.appendingPathComponent("stub-kiwi")
         let py = [

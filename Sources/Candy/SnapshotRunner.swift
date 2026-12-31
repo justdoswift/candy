@@ -87,6 +87,8 @@ enum SnapshotRunner {
             ]
             s.lines[1].dividerBefore = true
             s.newest = 1
+        case "slashspan":
+            s.input = "/thinking "
         case "streaming":
             s.running = true
             s.status = .running

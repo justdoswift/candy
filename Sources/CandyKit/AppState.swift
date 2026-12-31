@@ -174,6 +174,7 @@ public struct AppState: Sendable {
     public var bootstrapped: Bool = false
     public var models: [ModelRow] = []
     public var model: String = ""
+    public var skills: [SkillRow] = []
     public var thinkingLevel: String = ""
     public var autocompactPct: Int = 0
     public var modelMenu: Bool = false

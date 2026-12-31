@@ -54,6 +54,17 @@ public struct ModelRow: Identifiable, Sendable, Equatable {
     }
 }
 
+public struct SkillRow: Identifiable, Sendable, Equatable {
+    public var id: String { name }
+    public let name: String
+    public let description: String
+
+    public init(name: String, description: String) {
+        self.name = name
+        self.description = description
+    }
+}
+
 public struct ProjectRow: Identifiable, Sendable, Equatable {
     public var id: String { path }
     public let name: String

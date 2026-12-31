@@ -12,6 +12,9 @@ struct ComposerView: View {
     @State private var keyMonitor: Any?
     @State private var mouseMonitor: Any?
     @State private var menuHovering = false
+    @State private var commandMenuOpen = false
+    @State private var commandMenuHovering = false
+    @State private var hoveredOption: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -110,6 +113,9 @@ struct ComposerView: View {
             if store.state.modelMenu, !menuHovering {
                 store.state.modelMenu = false
             }
+            if commandMenuOpen, !commandMenuHovering {
+                commandMenuOpen = false
+            }
             return event
         }
     }
@@ -168,6 +174,7 @@ struct ComposerView: View {
     private var slashMatches: [(name: String, hint: String, desc: String)] {
         let text = store.state.input
         guard text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") else { return [] }
+        if SlashCommands.parse(text) != nil { return [] }
         let q = String(text.dropFirst()).lowercased()
         return Self.slashCommands.filter { $0.name.hasPrefix(q) }
     }
@@ -176,7 +183,8 @@ struct ComposerView: View {
         VStack(alignment: .leading, spacing: 1) {
             ForEach(Array(slashMatches.enumerated()), id: \.offset) { _, c in
                 Button {
-                    store.state.input = "/" + c.name + (c.hint.isEmpty ? "" : " ")
+                    if c.name == "skill:" { store.state.input = "/skill:" }
+                    else { store.state.input = "/" + c.name + (c.hint.isEmpty ? "" : " ") }
                     focused = true
                 } label: {
                     HStack(spacing: 8) {
@@ -209,10 +217,23 @@ struct ComposerView: View {
         )
     }
 
+    private var argBinding: Binding<String> {
+        Binding(
+            get: { SlashCommands.parse(store.state.input)?.arg ?? "" },
+            set: { v in
+                guard let ac = SlashCommands.parse(store.state.input) else { return }
+                if ac.cmd == "skill:" { store.state.input = "/skill:" + v }
+                else { store.state.input = "/" + ac.cmd + (v.isEmpty ? "" : " " + v) }
+            }
+        )
+    }
+
     @ViewBuilder private var input: some View {
         let prompt = Text("问 kiwi 关于这个代码库…")
             .foregroundStyle(Theme.placeholder)
-        if SnapshotContext.isRendering {
+        if let ac = SlashCommands.parse(store.state.input) {
+            commandInput(ac)
+        } else if SnapshotContext.isRendering {
             Text(store.state.input.isEmpty ? "问 kiwi 关于这个代码库…" : store.state.input)
                 .font(.system(size: 14))
                 .foregroundStyle(store.state.input.isEmpty ? Theme.placeholder : Theme.ink)
@@ -231,6 +252,135 @@ struct ComposerView: View {
                     .frame(minHeight: 24)
             }
         }
+    }
+
+    @ViewBuilder private func commandInput(_ ac: (cmd: String, arg: String)) -> some View {
+        let opts = SlashCommands.options(cmd: ac.cmd, state: store.state)
+        let hasMenu = !opts.isEmpty
+        let prompt = SlashCommands.bareCommands.contains(ac.cmd) ? "" : SlashCommands.argPrompt(ac.cmd)
+        HStack(alignment: .center, spacing: 6) {
+            commandChip(ac.cmd, hasMenu: hasMenu, optionCount: opts.count)
+            if SnapshotContext.isRendering {
+                Text(ac.arg.isEmpty ? prompt : ac.arg)
+                    .font(.system(size: 14))
+                    .foregroundStyle(ac.arg.isEmpty ? Theme.placeholder : Theme.ink)
+                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+            } else {
+                TextField("", text: argBinding, prompt: Text(prompt).foregroundStyle(Theme.placeholder), axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1...8)
+                    .focused($focused)
+                    .onSubmit { if store.state.running { store.steer() } else { store.send() } }
+                    .frame(minHeight: 24)
+            }
+        }
+        .padding(.horizontal, 2)
+        .onChange(of: ac.cmd) { _, _ in
+            if !SnapshotContext.isRendering { focused = true }
+        }
+    }
+
+    @ViewBuilder private func commandChip(_ cmd: String, hasMenu: Bool, optionCount: Int) -> some View {
+        HStack(spacing: 4) {
+            Button {
+                if hasMenu { commandMenuOpen.toggle() } else { focused = true }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("/" + cmd)
+                        .font(.system(size: 14, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Theme.accent)
+                    if hasMenu {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(Theme.accent.opacity(commandMenuOpen ? 0.22 : 0.14))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7)
+                        .stroke(Theme.accent.opacity(commandMenuOpen ? 0.45 : 0.25), lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .overlay(alignment: .topLeading) {
+                if commandMenuOpen && hasMenu && !SnapshotContext.isRendering {
+                    commandMenu(cmd: cmd, options: SlashCommands.options(cmd: cmd, state: store.state))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .offset(x: -8, y: -(ComposerView.menuHeight(rows: min(8, optionCount)) + 8))
+                        .onHover { commandMenuHovering = $0 }
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
+                        .zIndex(6)
+                }
+            }
+            Button {
+                store.state.input = ""
+                commandMenuOpen = false
+                focused = true
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .fastTooltip("移除命令")
+        }
+    }
+
+    private func commandMenu(cmd: String, options: [SlashCommands.Option]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(options) { opt in
+                Button {
+                    let picked = SlashCommands.pick(cmd: cmd, value: opt.value)
+                    store.state.input = picked.text
+                    commandMenuOpen = false
+                    if picked.execute {
+                        store.send()
+                    } else {
+                        focused = true
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(opt.label)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if !opt.detail.isEmpty {
+                            Text(opt.detail)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.muted)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(ModelRowSurface(selected: false, hovered: hoveredOption == opt.value))
+                    .contentShape(Rectangle())
+                    .animation(.easeOut(duration: 0.12), value: hoveredOption)
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside { hoveredOption = opt.value }
+                    else if hoveredOption == opt.value { hoveredOption = nil }
+                }
+            }
+        }
+        .padding(6)
+        .frame(minWidth: 220, maxWidth: 380, alignment: .leading)
+        .modifier(GlassSurface(radius: 14))
     }
 
     private var attachmentStrip: some View {
@@ -586,7 +736,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.12"
+    static let version = "0.0.13"
 }
 
 /// Accepts files dragged onto the composer; skipped in offscreen snapshots
