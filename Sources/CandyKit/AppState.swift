@@ -33,8 +33,45 @@ public struct AppState: Sendable {
     public var activeProject: String = ""
     public var infoOpen: Bool = false
     public var settingsOpen: Bool = false
+    public var settingsTab: SettingsTab = .models
+    public var sessionMeta: [String: SessionMeta] = [:]
+    public var collapsedProjects: Set<String> = []
+    public var idleExpanded: Bool = false
 
     public init() {}
+
+    public func place(of id: String) -> SessionPlace {
+        sessionMeta[id]?.place ?? .active
+    }
+
+    public func project(of id: String) -> String? {
+        sessionMeta[id]?.project
+    }
+
+    public func isExpanded(_ project: String) -> Bool {
+        !collapsedProjects.contains(project)
+    }
+
+    /// Active sessions belonging to a project, in list order.
+    public func sessions(in project: String) -> [SessionRow] {
+        sessions.filter { place(of: $0.id) == .active && self.project(of: $0.id) == project }
+    }
+
+    /// Active sessions with no project (or whose project was removed).
+    public var ungroupedSessions: [SessionRow] {
+        let paths = Set(projects.map(\.path))
+        return sessions.filter {
+            place(of: $0.id) == .active && !(project(of: $0.id).map { paths.contains($0) } ?? false)
+        }
+    }
+
+    public var idleSessions: [SessionRow] {
+        sessions.filter { place(of: $0.id) == .idle }
+    }
+
+    public var archivedSessions: [SessionRow] {
+        sessions.filter { place(of: $0.id) == .archived }
+    }
 
     public var currentTitle: String {
         if current.isEmpty { return "新会话" }

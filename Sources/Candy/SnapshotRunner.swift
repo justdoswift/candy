@@ -29,6 +29,11 @@ enum SnapshotRunner {
         s.ctxTokens = 4450
         s.ctxWindow = 1000000
         s.speedTPS = 423
+        s.sessionMeta = [
+            "s-1": SessionMeta(project: "/tmp/Candy", place: .active),
+            "s-2": SessionMeta(project: "/tmp/Candy", place: .active),
+            "s-3": SessionMeta(project: "/tmp/Candy", place: .idle),
+        ]
         s.lines = [
             Line(kind: .user, marker: "❯", text: "把客户端重写成 SwiftUI，先搭核心再补界面"),
             Line(kind: .assistant, marker: " ", text: "好的，我先看现有实现和后端协议，再清空目录重建。"),
@@ -47,6 +52,18 @@ enum SnapshotRunner {
             s.input = "继续"
         case "settings":
             s.settingsOpen = true
+            s.settingsTab = .models
+        case "archive":
+            s.sessionMeta["s-3"] = SessionMeta(project: "/tmp/Candy", place: .archived)
+            s.settingsOpen = true
+            s.settingsTab = .archive
+        case "about":
+            s.settingsOpen = true
+            s.settingsTab = .about
+        case "idle":
+            s.idleExpanded = true
+        case "collapsed":
+            s.collapsedProjects = ["/tmp/Candy"]
         case "info":
             s.infoOpen = true
         case "menu":

@@ -1,16 +1,16 @@
 import SwiftUI
 import CandyKit
+import AppKit
 
 struct RootView: View {
     @ObservedObject var store: AppStore
-    @State private var hoverProject: String = ""
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Theme.bg.ignoresSafeArea()
             HStack(spacing: 8) {
                 if !store.state.sideCollapsed {
-                    SidebarView(store: store, hoverProject: $hoverProject)
+                    SidebarView(store: store)
                         .frame(width: 216)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
@@ -23,16 +23,69 @@ struct RootView: View {
 
             TopChrome(store: store)
                 .padding(.leading, 78)
-                .padding(.top, 4)
+                .padding(.top, 3)
 
-        }
-        .overlay {
             if store.state.settingsOpen {
                 SettingsOverlay(store: store)
             }
         }
+        .ignoresSafeArea(.container, edges: .all)
+        .background(WindowConfigurator())
         .animation(.easeOut(duration: 0.2), value: store.state.sideCollapsed)
         .onKeyPress(.escape) { store.stop(); return .handled }
+    }
+}
+
+/// Makes the window a full-size-content transparent-titlebar window and keeps the
+/// native traffic lights on the same 16pt center line as the chrome buttons and
+/// the panel header.
+struct WindowConfigurator: NSViewRepresentable {
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { context.coordinator.attach(view.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { context.coordinator.attach(nsView.window) }
+    }
+
+    @MainActor
+    final class Coordinator {
+        private weak var window: NSWindow?
+        private var observer: NSObjectProtocol?
+
+        func attach(_ w: NSWindow?) {
+            guard let w else { return }
+            if window === w { align(w); return }
+            window = w
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.styleMask.insert(.fullSizeContentView)
+            w.backgroundColor = NSColor(srgbRed: 0xFA/255, green: 0xF9/255, blue: 0xF6/255, alpha: 1)
+            if observer == nil {
+                observer = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.align(w) }
+                }
+            }
+            align(w)
+        }
+
+        private func align(_ w: NSWindow) {
+            let centerFromTop: CGFloat = 16
+            for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                guard let button = w.standardWindowButton(type) else { continue }
+                let inWindow = button.convert(button.bounds, to: nil)
+                let current = w.frame.height - inWindow.midY
+                let delta = current - centerFromTop
+                var f = button.frame
+                // Unflipped window coordinates: moving up means increasing y.
+                f.origin.y += delta
+                button.frame = f
+            }
+        }
     }
 }
 
@@ -47,6 +100,7 @@ struct TopChrome: View {
                 Task { await store.addProject() }
             }
         }
+        .frame(height: 26)
     }
 }
 

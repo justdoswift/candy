@@ -16,8 +16,8 @@ struct MainPanel: View {
                         .truncationMode(.tail)
                     Spacer()
                 }
-                .frame(height: 15)
-                .padding(.top, 10)
+                .frame(height: 16)
+                .padding(.top, 0)
 
                 TranscriptView(store: store)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

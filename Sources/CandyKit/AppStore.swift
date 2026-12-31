@@ -8,6 +8,7 @@ public final class AppStore: ObservableObject {
     public let client: KiwiClient
     public let env: [String: String]
     public let binaryLabel: String
+    private var creatingProject: String = ""
 
     public init(client: KiwiClient, env: [String: String] = ProcessInfo.processInfo.environment) {
         self.client = client
@@ -33,6 +34,7 @@ public final class AppStore: ObservableObject {
             if let obj = Wire.parse(r2) { state.lines = Wire.messages(fromResponse: obj) }
         }
         state.projects = ProjectStore.load(file: TextUtil.projectsFile(env: env))
+        state.sessionMeta = SessionMetaStore.load(file: SessionMetaStore.file(env: env))
         state.status = .ready
     }
 
@@ -50,6 +52,7 @@ public final class AppStore: ObservableObject {
         if state.current.isEmpty {
             state.pending = .newForSend
             state.queuedPrompt = prompt
+            creatingProject = state.activeProject
             let req = Wire.requestNew(id: client.nextID())
             let box = self
             Task.detached { await box.run(req) }
@@ -64,6 +67,7 @@ public final class AppStore: ObservableObject {
     public func newSession() {
         guard !state.running else { return }
         state.pending = .new
+        creatingProject = state.activeProject
         let req = Wire.requestNew(id: client.nextID())
         let box = self
         Task.detached { await box.run(req) }
@@ -94,6 +98,80 @@ public final class AppStore: ObservableObject {
         client.cancel()
     }
 
+    public func openSettings(_ tab: SettingsTab = .models) {
+        state.settingsOpen = true
+        state.settingsTab = tab
+        state.modelMenu = false
+        state.infoOpen = false
+    }
+
+    public func toggleProject(_ path: String) {
+        if state.collapsedProjects.contains(path) {
+            state.collapsedProjects.remove(path)
+        } else {
+            state.collapsedProjects.insert(path)
+        }
+    }
+
+    /// Moves a session into the sidebar's idle fold (out of the active list).
+    public func putSessionIdle(_ id: String) {
+        guard !(state.running && state.current == id) else { return }
+        var meta = state.sessionMeta[id] ?? SessionMeta()
+        meta.place = .idle
+        state.sessionMeta[id] = meta
+        if state.current == id {
+            state.current = ""
+            state.lines = []
+            state.newest = -1
+        }
+        state.idleExpanded = true
+        saveMeta()
+    }
+
+    /// Moves an active or idle session into Settings › Archive.
+    public func archiveSession(_ id: String) {
+        guard !(state.running && state.current == id) else { return }
+        var meta = state.sessionMeta[id] ?? SessionMeta()
+        meta.place = .archived
+        state.sessionMeta[id] = meta
+        if state.current == id {
+            state.current = ""
+            state.lines = []
+            state.newest = -1
+        }
+        saveMeta()
+    }
+
+    /// Brings an idle or archived session back to the active list and opens it.
+    public func restoreSession(_ id: String) {
+        guard state.running == false else { return }
+        var meta = state.sessionMeta[id] ?? SessionMeta()
+        meta.place = .active
+        state.sessionMeta[id] = meta
+        saveMeta()
+        state.settingsOpen = false
+        state.current = ""
+        open(id)
+    }
+
+    /// Permanently removes an archived session (metadata + kiwi session file).
+    public func deleteArchivedSession(_ id: String) {
+        guard state.place(of: id) == .archived else { return }
+        state.sessionMeta.removeValue(forKey: id)
+        state.sessions.removeAll { $0.id == id }
+        if state.current == id {
+            state.current = ""
+            state.lines = []
+            state.newest = -1
+        }
+        SessionFiles.delete(id: id, env: env)
+        saveMeta()
+    }
+
+    private func saveMeta() {
+        SessionMetaStore.save(state.sessionMeta, file: SessionMetaStore.file(env: env))
+    }
+
     public func selectModel(_ id: String) {
         state.model = id
         state.modelMenu = false
@@ -119,6 +197,7 @@ public final class AppStore: ObservableObject {
 
     public func newSessionInProject(_ path: String) {
         state.activeProject = path
+        state.collapsedProjects.remove(path)
         state.repo = TextUtil.pathBase(path)
         client.cwd = path
         newSession()
@@ -153,6 +232,7 @@ public final class AppStore: ObservableObject {
                         state.current = sid
                         state.lines = []
                         state.newest = -1
+                        assignProjectIfNeeded(sid)
                     }
                 }
                 state.pending = .list
@@ -163,6 +243,7 @@ public final class AppStore: ObservableObject {
                 let sid = Wire.resultString(obj)
                 if ok && !sid.isEmpty {
                     state.current = sid
+                    assignProjectIfNeeded(sid)
                     let q = state.queuedPrompt
                     state.queuedPrompt = ""
                     state.pending = .send
@@ -204,6 +285,16 @@ public final class AppStore: ObservableObject {
         }
     }
 
+    private func assignProjectIfNeeded(_ sid: String) {
+        guard !creatingProject.isEmpty else { return }
+        var meta = state.sessionMeta[sid] ?? SessionMeta()
+        meta.project = creatingProject
+        meta.place = .active
+        state.sessionMeta[sid] = meta
+        creatingProject = ""
+        saveMeta()
+    }
+
     public func workError(_ why: String) {
         state.running = false
         state.status = .error
@@ -230,6 +321,46 @@ public enum ProjectStore {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let body = projects.map(\.path).joined(separator: "\n") + (projects.isEmpty ? "" : "\n")
         try? body.write(toFile: file, atomically: true, encoding: .utf8)
+    }
+}
+
+public enum SessionMetaStore {
+    public static func file(env: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        let d = TextUtil.projectsDir(env: env)
+        return d.isEmpty ? "" : d + "/sessions.json"
+    }
+
+    public static func load(file: String) -> [String: SessionMeta] {
+        guard !file.isEmpty, let data = FileManager.default.contents(atPath: file) else { return [:] }
+        return (try? JSONDecoder().decode([String: SessionMeta].self, from: data)) ?? [:]
+    }
+
+    public static func save(_ meta: [String: SessionMeta], file: String) {
+        guard !file.isEmpty else { return }
+        let dir = (file as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? encoder.encode(meta) { try? data.write(to: URL(fileURLWithPath: file), options: .atomic) }
+    }
+}
+
+public enum SessionFiles {
+    public static func directory(env: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        if let d = env["KIWI_SESSION_DIR"], !d.isEmpty { return d }
+        if let h = env["HOME"], !h.isEmpty { return h + "/.local/share/kiwi/sessions" }
+        return ""
+    }
+
+    public static func delete(id: String, env: [String: String] = ProcessInfo.processInfo.environment) {
+        // Only accept the ids kiwi generates (letters, digits, underscore, dash).
+        let allowed = id.unicodeScalars.allSatisfy { c in
+            (c >= "0" && c <= "9") || (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || c == "_" || c == "-"
+        }
+        guard allowed, !id.isEmpty else { return }
+        let dir = directory(env: env)
+        guard !dir.isEmpty else { return }
+        try? FileManager.default.removeItem(atPath: dir + "/" + id + ".jsonl")
     }
 }
 

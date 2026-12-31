@@ -3,20 +3,26 @@ import CandyKit
 
 struct SidebarView: View {
     @ObservedObject var store: AppStore
-    @Binding var hoverProject: String
+    @State private var hoverProject: String = ""
 
     private var listContent: some View {
         VStack(spacing: 6) {
             ForEach(store.state.projects) { pr in
                 ProjectRowView(store: store, project: pr, hoverProject: $hoverProject)
+                if store.state.isExpanded(pr.path) {
+                    ForEach(store.state.sessions(in: pr.path)) { row in
+                        SessionRowView(store: store, row: row, indent: 38, idle: false)
+                    }
+                }
             }
-            if !store.state.projects.isEmpty {
+            if !store.state.projects.isEmpty && !store.state.ungroupedSessions.isEmpty {
                 Color.clear.frame(height: 4)
             }
-            ForEach(store.state.sessions) { row in
-                SessionRowView(row: row, selected: row.id == store.state.current) {
-                    store.open(row.id)
-                }
+            ForEach(store.state.ungroupedSessions) { row in
+                SessionRowView(store: store, row: row, indent: 28, idle: false)
+            }
+            if !store.state.idleSessions.isEmpty {
+                IdleFoldView(store: store)
             }
         }
         .padding(.horizontal, 2)
@@ -36,7 +42,7 @@ struct SidebarView: View {
             HStack(spacing: 6) {
                 IconButton(symbol: "arrow.clockwise", help: "刷新") { store.refreshList() }
                 Spacer()
-                IconButton(symbol: "gearshape", help: "设置") { store.state.settingsOpen = true }
+                IconButton(symbol: "gearshape", help: "设置") { store.openSettings(.models) }
                 if store.state.running {
                     IconButton(symbol: "square", help: "停止") { store.stop() }
                 }
@@ -58,12 +64,20 @@ struct ProjectRowView: View {
 
     private var hovered: Bool { localHover || hoverProject == project.path }
     private var active: Bool { store.state.activeProject == project.path }
+    private var expanded: Bool { store.state.isExpanded(project.path) }
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "chevron.right")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Theme.muted)
+            Button { store.toggleProject(project.path) } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .frame(width: 14, height: 14)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? "折叠项目" : "展开项目")
             Text(project.name)
                 .font(.system(size: 13))
                 .foregroundStyle(active ? Theme.ink : Theme.ink2)
@@ -81,7 +95,10 @@ struct ProjectRowView: View {
             Capsule().fill(active ? Color.white.opacity(0.82) : (hovered ? Color(hex: 0x17171A, alpha: 0.08) : .clear))
         )
         .contentShape(Capsule())
-        .onTapGesture { store.selectProject(project.path) }
+        .onTapGesture {
+            store.selectProject(project.path)
+            if !expanded { store.toggleProject(project.path) }
+        }
         .onHover { h in localHover = h; hoverProject = h ? project.path : (hoverProject == project.path ? "" : hoverProject) }
     }
 }
@@ -107,10 +124,13 @@ struct MiniButton: View {
 }
 
 struct SessionRowView: View {
+    @ObservedObject var store: AppStore
     let row: SessionRow
-    let selected: Bool
-    let action: () -> Void
+    var indent: CGFloat = 28
+    var idle: Bool = false
     @State private var hover = false
+
+    private var selected: Bool { !idle && row.id == store.state.current }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -123,14 +143,23 @@ struct SessionRowView: View {
                     .foregroundStyle(selected ? Theme.panel : Theme.muted)
             }
             .frame(width: 18, height: 18)
+            .opacity(idle ? 0.55 : 1)
             Text(row.title.isEmpty ? "新会话" : row.title)
                 .font(.system(size: 13))
-                .foregroundStyle(selected ? Theme.ink : Theme.ink2)
+                .foregroundStyle(selected ? Theme.ink : (idle ? Theme.muted : Theme.ink2))
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 0)
+            if hover {
+                if idle {
+                    MiniButton(symbol: "archivebox", help: "归档") { store.archiveSession(row.id) }
+                } else {
+                    MiniButton(symbol: "moon.zzz", help: "闲置") { store.putSessionIdle(row.id) }
+                    MiniButton(symbol: "archivebox", help: "归档") { store.archiveSession(row.id) }
+                }
+            }
         }
-        .padding(.leading, 28)
+        .padding(.leading, indent)
         .padding(.trailing, 8)
         .frame(height: 32)
         .background(
@@ -141,7 +170,55 @@ struct SessionRowView: View {
         )
         .shadow(color: selected ? Color(red: 60/255, green: 56/255, blue: 48/255, opacity: 26/255) : .clear, radius: 4, x: 0, y: 2)
         .contentShape(Capsule())
-        .onTapGesture(perform: action)
+        .onTapGesture {
+            if idle { store.restoreSession(row.id) } else { store.open(row.id) }
+        }
+        .contextMenu {
+            if idle {
+                Button("恢复") { store.restoreSession(row.id) }
+                Button("归档") { store.archiveSession(row.id) }
+            } else {
+                Button("闲置") { store.putSessionIdle(row.id) }
+                Button("归档") { store.archiveSession(row.id) }
+            }
+        }
         .onHover { hover = $0 }
+    }
+}
+
+struct IdleFoldView: View {
+    @ObservedObject var store: AppStore
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Button {
+                store.state.idleExpanded.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Theme.muted)
+                        .rotationEffect(.degrees(store.state.idleExpanded ? 90 : 0))
+                        .frame(width: 12)
+                    Text("闲置")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                    Text("\(store.state.idleSessions.count)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.muted)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if store.state.idleExpanded {
+                ForEach(store.state.idleSessions) { row in
+                    SessionRowView(store: store, row: row, indent: 28, idle: true)
+                }
+            }
+        }
+        .padding(.top, 8)
     }
 }

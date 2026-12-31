@@ -62,6 +62,44 @@ public struct ProjectRow: Identifiable, Sendable, Equatable {
     }
 }
 
+public enum SessionPlace: String, Codable, Sendable, Equatable {
+    case active
+    case idle
+    case archived
+}
+
+public struct SessionMeta: Codable, Sendable, Equatable {
+    public var project: String?
+    public var place: SessionPlace
+
+    public init(project: String? = nil, place: SessionPlace = .active) {
+        self.project = project
+        self.place = place
+    }
+}
+
+public enum SettingsTab: String, Sendable, CaseIterable {
+    case models
+    case archive
+    case about
+
+    public var title: String {
+        switch self {
+        case .models: "模型"
+        case .archive: "归档"
+        case .about: "关于"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .models: "cpu"
+        case .archive: "archivebox"
+        case .about: "info.circle"
+        }
+    }
+}
+
 public enum RunStatus: String, Sendable, Equatable {
     case ready
     case running
