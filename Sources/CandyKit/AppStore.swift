@@ -22,6 +22,8 @@ public final class AppStore: ObservableObject {
         let r3 = await client.call(Wire.encode(["id": 3, "method": "workspace"]))
         let r4 = await client.call(Wire.encode(["id": 4, "method": "models"]))
         if let obj = Wire.parse(r1) { state.sessions = Wire.sessions(fromResponse: obj) }
+        state.sessionMeta = SessionMetaStore.load(file: SessionMetaStore.file(env: env))
+        state.sessions = mergeLocalSessions(rows: state.sessions)
         if let obj = Wire.parse(r3) {
             state.repo = Wire.resultString(obj, key: "repo")
             state.cwd = Wire.resultString(obj, key: "cwd")
@@ -37,7 +39,6 @@ public final class AppStore: ObservableObject {
             if let obj = Wire.parse(r2) { state.lines = Wire.messages(fromResponse: obj) }
         }
         state.projects = ProjectStore.load(file: TextUtil.projectsFile(env: env))
-        state.sessionMeta = SessionMetaStore.load(file: SessionMetaStore.file(env: env))
         adoptOrphanSessions()
         state.status = .ready
     }
@@ -59,6 +60,16 @@ public final class AppStore: ObservableObject {
             }
         }
         if changed { saveMeta() }
+    }
+
+    /// Merges kiwi's persisted sessions with locally-created empty sessions that
+    /// kiwi has not written a file for yet (they still show as 新会话 in the sidebar).
+    func mergeLocalSessions(rows: [SessionRow]) -> [SessionRow] {
+        let known = Set(rows.map(\.id))
+        let localOnly = state.sessionMeta.keys.filter { !known.contains($0) }.sorted(by: >)
+        guard !localOnly.isEmpty else { return rows }
+        let placeholders = localOnly.map { SessionRow(id: $0, title: "", messages: 0) }
+        return placeholders + rows
     }
 
     private func defaultProject() -> String {
@@ -255,7 +266,7 @@ public final class AppStore: ObservableObject {
             state.pending = .none
             switch p {
             case .list:
-                if ok { state.sessions = Wire.sessions(fromResponse: obj) }
+                if ok { state.sessions = mergeLocalSessions(rows: Wire.sessions(fromResponse: obj)) }
             case .new:
                 if ok {
                     let sid = Wire.resultString(obj)
@@ -263,7 +274,7 @@ public final class AppStore: ObservableObject {
                         state.current = sid
                         state.lines = []
                         state.newest = -1
-                        assignProjectIfNeeded(sid)
+                        registerNewSession(sid)
                     }
                 }
                 state.pending = .list
@@ -274,7 +285,7 @@ public final class AppStore: ObservableObject {
                 let sid = Wire.resultString(obj)
                 if ok && !sid.isEmpty {
                     state.current = sid
-                    assignProjectIfNeeded(sid)
+                    registerNewSession(sid)
                     let q = state.queuedPrompt
                     state.queuedPrompt = ""
                     state.pending = .send
@@ -322,13 +333,21 @@ public final class AppStore: ObservableObject {
         return await GitPublisher.publish(cwd: dir)
     }
 
-    private func assignProjectIfNeeded(_ sid: String) {
-        guard !creatingProject.isEmpty else { return }
+    /// Files a freshly created session (even with no messages yet) into the
+    /// sidebar and persists its metadata so it survives refresh and relaunch.
+    func registerNewSession(_ sid: String) {
+        if !state.sessions.contains(where: { $0.id == sid }) {
+            state.sessions.insert(SessionRow(id: sid, title: "", messages: 0), at: 0)
+        }
         var meta = state.sessionMeta[sid] ?? SessionMeta()
-        meta.project = creatingProject
         meta.place = .active
+        if !creatingProject.isEmpty {
+            meta.project = creatingProject
+            creatingProject = ""
+        } else if meta.project == nil {
+            meta.project = defaultProject()
+        }
         state.sessionMeta[sid] = meta
-        creatingProject = ""
         saveMeta()
     }
 
