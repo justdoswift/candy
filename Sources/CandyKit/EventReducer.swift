@@ -2,7 +2,15 @@ import Foundation
 
 /// Pure event -> state reducer, mirroring the kiwi serve --stdio event stream.
 public enum EventReducer {
+    /// Applies an event to the currently shown session of an app state.
     public static func applyEvent(_ s: inout AppState, _ object: [String: Any]) {
+        var rt = s.runtime
+        applyEvent(&rt, object)
+        s.runtime = rt
+    }
+
+    /// Applies an event to one session's runtime.
+    public static func applyEvent(_ s: inout SessionRuntime, _ object: [String: Any]) {
         let ty = Wire.string(object["type"])
         switch ty {
         case "turn.start":
@@ -108,6 +116,12 @@ public enum EventReducer {
     }
 
     public static func pushError(_ s: inout AppState, _ raw: String) {
+        var rt = s.runtime
+        pushError(&rt, raw)
+        s.runtime = rt
+    }
+
+    public static func pushError(_ s: inout SessionRuntime, _ raw: String) {
         let title = TextUtil.errTitle(raw)
         let detail = TextUtil.clipPreview(raw, max: 120)
         s.lines.append(Line(kind: .error, marker: "!", text: "\(title)：\(detail)"))
@@ -115,6 +129,12 @@ public enum EventReducer {
     }
 
     public static func pushOutput(_ s: inout AppState, _ out: String) {
+        var rt = s.runtime
+        pushOutput(&rt, out)
+        s.runtime = rt
+    }
+
+    public static func pushOutput(_ s: inout SessionRuntime, _ out: String) {
         let maxLines = 12
         var rest = out
         var shown = 0

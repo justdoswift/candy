@@ -107,6 +107,12 @@ struct ResourcePanel: View {
                             .foregroundStyle(Theme.ink)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                        if row.role == "CLI" {
+                            Text("\(row.pid)")
+                                .font(.system(size: 9.5, design: .monospaced))
+                                .foregroundStyle(Theme.muted)
+                                .lineLimit(1)
+                        }
                         Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

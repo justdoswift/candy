@@ -31,7 +31,9 @@ struct CandyApp: App {
                     Notifier.shared.setup()
                     DockBadge.install()
                     store.onRunFinished = { sid, title, reply in
-                        guard !NSApp.isActive else { return }
+                        // Notify when the app is in the background, or when a
+                        // background session finished while you look elsewhere.
+                        if NSApp.isActive && store.state.current == sid { return }
                         DockBadge.increment()
                         Notifier.shared.notifyFinished(sessionID: sid, title: title, body: Notifier.firstLine(reply))
                     }

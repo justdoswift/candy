@@ -182,6 +182,7 @@ struct SessionRowView: View {
     @State private var hover = false
 
     private var selected: Bool { !idle && row.id == store.state.current }
+    private var running: Bool { store.state.isRunning(row.id) }
     private var title: String { row.title.isEmpty ? "新会话" : row.title }
 
     var body: some View {
@@ -202,6 +203,13 @@ struct SessionRowView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
+                    if running && !selected {
+                        // Background session still streaming.
+                        Circle()
+                            .fill(Theme.accent)
+                            .frame(width: 5, height: 5)
+                            .padding(.trailing, hover ? 0 : 8)
+                    }
                 }
                 .padding(.leading, indent)
                 .padding(.trailing, hover ? 0 : 8)

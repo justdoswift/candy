@@ -9,9 +9,10 @@ public enum Pending: Equatable, Sendable {
     case send
 }
 
-public struct AppState: Sendable {
-    public var sessions: [SessionRow] = []
-    public var current: String = ""
+/// Everything that belongs to one conversation: its transcript, live run
+/// status, composer draft and per-turn counters. Kept per session so several
+/// sessions can run in parallel and switching is instant.
+public struct SessionRuntime: Sendable, Equatable {
     public var lines: [Line] = []
     /// Auto-follow the bottom while streaming; cleared when the user scrolls up.
     public var autoScroll: Bool = true
@@ -22,18 +23,17 @@ public struct AppState: Sendable {
     public var attachments: [Attachment] = []
     /// Latest checklist from the codemode checklist tool.
     public var todos: [TodoItem] = []
-    /// Bumped by the ⌘O menu command to open the attach panel.
-    public var attachRequest: Int = 0
     public var running: Bool = false
     public var status: RunStatus = .ready
     /// Short live activity shown in the composer placeholder while a run is in
-    /// flight: 思考中 / 正在运行 codemode / 正在思考下一步 …
+    /// flight: 正在思考 / 正在运行 codemode / 正在思考下一步 …
     public var activity: String = ""
     public var runStartedAt: Date? = nil
     public var pending: Pending = .none
     public var queuedPrompt: String = ""
-    /// Live thinking token estimate (CJK chars count 1, other chars /4), shown
-    /// next to the status like Sweet's composer.
+    public var queuedImages: [String] = []
+    public var stopRequested: Bool = false
+    /// Live thinking token estimate (CJK chars count 1, other chars /4).
     public var thinkingTokens: Int = 0
     public var thinkCJK: Int = 0
     public var thinkOther: Int = 0
@@ -46,6 +46,128 @@ public struct AppState: Sendable {
     /// Set after a tool call so the next text delta opens a new assistant line
     /// instead of being appended to the previous turn's answer.
     public var newAssistantLine: Bool = false
+    public var newest: Int = -1
+    public var ctxTokens: Int = 0
+    public var speedTPS: Int = 0
+
+    public init() {}
+}
+
+public struct AppState: Sendable {
+    public var sessions: [SessionRow] = []
+    public var current: String = ""
+    /// Per-session runtimes keyed by session id ("" is the unsaved draft).
+    public var runtimes: [String: SessionRuntime] = [:]
+
+    /// The runtime of the session currently shown.
+    public var runtime: SessionRuntime {
+        get { runtimes[current] ?? SessionRuntime() }
+        set { runtimes[current] = newValue }
+    }
+
+    public var lines: [Line] {
+        get { runtimes[current]?.lines ?? [] }
+        set { runtimes[current, default: SessionRuntime()].lines = newValue }
+    }
+    /// Auto-follow the bottom while streaming; cleared when the user scrolls up.
+    public var autoScroll: Bool {
+        get { runtimes[current]?.autoScroll ?? true }
+        set { runtimes[current, default: SessionRuntime()].autoScroll = newValue }
+    }
+    /// Bumped to ask the transcript to scroll to the bottom now.
+    public var scrollTick: Int {
+        get { runtimes[current]?.scrollTick ?? 0 }
+        set { runtimes[current, default: SessionRuntime()].scrollTick = newValue }
+    }
+    public var input: String {
+        get { runtimes[current]?.input ?? "" }
+        set { runtimes[current, default: SessionRuntime()].input = newValue }
+    }
+    /// Images and files picked for the next prompt.
+    public var attachments: [Attachment] {
+        get { runtimes[current]?.attachments ?? [] }
+        set { runtimes[current, default: SessionRuntime()].attachments = newValue }
+    }
+    /// Latest checklist from the codemode checklist tool.
+    public var todos: [TodoItem] {
+        get { runtimes[current]?.todos ?? [] }
+        set { runtimes[current, default: SessionRuntime()].todos = newValue }
+    }
+    /// Bumped by the ⌘O menu command to open the attach panel.
+    public var attachRequest: Int = 0
+    public var running: Bool {
+        get { runtimes[current]?.running ?? false }
+        set { runtimes[current, default: SessionRuntime()].running = newValue }
+    }
+    public var status: RunStatus {
+        get { runtimes[current]?.status ?? .ready }
+        set { runtimes[current, default: SessionRuntime()].status = newValue }
+    }
+    public var activity: String {
+        get { runtimes[current]?.activity ?? "" }
+        set { runtimes[current, default: SessionRuntime()].activity = newValue }
+    }
+    public var runStartedAt: Date? {
+        get { runtimes[current]?.runStartedAt }
+        set { runtimes[current, default: SessionRuntime()].runStartedAt = newValue }
+    }
+    public var pending: Pending {
+        get { runtimes[current]?.pending ?? .none }
+        set { runtimes[current, default: SessionRuntime()].pending = newValue }
+    }
+    public var queuedPrompt: String {
+        get { runtimes[current]?.queuedPrompt ?? "" }
+        set { runtimes[current, default: SessionRuntime()].queuedPrompt = newValue }
+    }
+    public var queuedImages: [String] {
+        get { runtimes[current]?.queuedImages ?? [] }
+        set { runtimes[current, default: SessionRuntime()].queuedImages = newValue }
+    }
+    public var stopRequested: Bool {
+        get { runtimes[current]?.stopRequested ?? false }
+        set { runtimes[current, default: SessionRuntime()].stopRequested = newValue }
+    }
+    public var thinkingTokens: Int {
+        get { runtimes[current]?.thinkingTokens ?? 0 }
+        set { runtimes[current, default: SessionRuntime()].thinkingTokens = newValue }
+    }
+    public var thinkCJK: Int {
+        get { runtimes[current]?.thinkCJK ?? 0 }
+        set { runtimes[current, default: SessionRuntime()].thinkCJK = newValue }
+    }
+    public var thinkOther: Int {
+        get { runtimes[current]?.thinkOther ?? 0 }
+        set { runtimes[current, default: SessionRuntime()].thinkOther = newValue }
+    }
+    public var toolName: String {
+        get { runtimes[current]?.toolName ?? "" }
+        set { runtimes[current, default: SessionRuntime()].toolName = newValue }
+    }
+    public var toolCounts: ToolCounts {
+        get { runtimes[current]?.toolCounts ?? ToolCounts() }
+        set { runtimes[current, default: SessionRuntime()].toolCounts = newValue }
+    }
+    public var runHadTools: Bool {
+        get { runtimes[current]?.runHadTools ?? false }
+        set { runtimes[current, default: SessionRuntime()].runHadTools = newValue }
+    }
+    public var newAssistantLine: Bool {
+        get { runtimes[current]?.newAssistantLine ?? false }
+        set { runtimes[current, default: SessionRuntime()].newAssistantLine = newValue }
+    }
+    public var newest: Int {
+        get { runtimes[current]?.newest ?? -1 }
+        set { runtimes[current, default: SessionRuntime()].newest = newValue }
+    }
+    public var ctxTokens: Int {
+        get { runtimes[current]?.ctxTokens ?? 0 }
+        set { runtimes[current, default: SessionRuntime()].ctxTokens = newValue }
+    }
+    public var speedTPS: Int {
+        get { runtimes[current]?.speedTPS ?? 0 }
+        set { runtimes[current, default: SessionRuntime()].speedTPS = newValue }
+    }
+
     /// True once bootstrap finished loading the first session (hides the
     /// initial layout pass so nothing flashes on launch).
     public var bootstrapped: Bool = false
@@ -57,10 +179,7 @@ public struct AppState: Sendable {
     /// Current git branch of cwd (shown in the header chip).
     public var branch: String = ""
     public var cwd: String = ""
-    public var ctxTokens: Int = 0
     public var ctxWindow: Int = 0
-    public var speedTPS: Int = 0
-    public var newest: Int = -1
     public var sideCollapsed: Bool = false
     public var projects: [ProjectRow] = []
     public var hoverProject: String = ""
@@ -122,8 +241,12 @@ public struct AppState: Sendable {
     }
 
     public var canSend: Bool { !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
-}
 
+    /// Whether the session with this id has a run in flight (sidebar indicator).
+    public func isRunning(_ id: String) -> Bool {
+        runtimes[id]?.running ?? false
+    }
+}
 
 /// Per-turn tool tally backing the Sweet-style summary line (运行了 1 个命令).
 public struct ToolCounts: Sendable, Equatable {

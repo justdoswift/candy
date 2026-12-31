@@ -10,13 +10,21 @@ public final class AppStore: ObservableObject {
     public let binaryLabel: String
     public let appVersion: String
     private var creatingProject: String = ""
-    private var queuedImages: [String] = []
-    private var stopRequested: Bool = false
+    private var pendingNewModel: String = ""
     @Published public var resourceSnapshot: ResourceSnapshot = .empty
     private var resourceTask: Task<Void, Never>?
-    /// Loaded transcripts kept in memory so switching back is instant.
-    private var sessionCache: [String: [Line]] = [:]
-    private var loadingSession: String = ""
+    /// One persistent kiwi process per session that has sent a prompt, so
+    /// several sessions can stream in parallel.
+    private var sessionClients: [String: KiwiClient] = [:]
+    /// Pending request on the shared control-plane process (list/new/load).
+    private enum ControlPending: Equatable {
+        case none
+        case list
+        case new
+        case newForSend
+        case load(String)
+    }
+    private var controlPending: ControlPending = .none
     @Published public var updateStatus: UpdateStatus = .idle
     /// Called when a run finishes with the session id, its title and the last
     /// assistant reply (used for the completion notification).
@@ -171,7 +179,6 @@ public final class AppStore: ObservableObject {
             if let obj = Wire.parse(r2) {
                 state.lines = Wire.messages(fromResponse: obj)
                 state.newAssistantLine = false
-                sessionCache[first.id] = state.lines
             }
         }
         adoptOrphanSessions()
@@ -221,7 +228,7 @@ public final class AppStore: ObservableObject {
         state.input = ""
         state.attachments = []
         state.todos = []
-        stopRequested = false
+        state.stopRequested = false
         state.lines.append(Line(kind: .user, marker: "❯", text: payload.display))
         state.lines.append(Line(kind: .assistant, marker: " ", text: ""))
         state.newest = state.lines.count - 2
@@ -238,16 +245,20 @@ public final class AppStore: ObservableObject {
         if state.current.isEmpty {
             state.pending = .newForSend
             state.queuedPrompt = payload.prompt
-            queuedImages = payload.images
+            state.queuedImages = payload.images
+            pendingNewModel = state.model
             creatingProject = defaultProject()
+            controlPending = .newForSend
             let req = Wire.requestNew(id: client.nextID())
             let box = self
             Task.detached { await box.run(req) }
         } else {
             state.pending = .send
-            let req = Wire.requestSend(id: client.nextID(), session: state.current, prompt: payload.prompt, maxTurns: 12, model: state.model, images: payload.images)
+            let sid = state.current
+            let c = sessionClient(sid)
+            let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: payload.prompt, maxTurns: 12, model: state.model, images: payload.images)
             let box = self
-            Task.detached { await box.run(req) }
+            Task.detached { await box.runSession(req, session: sid, client: c) }
         }
     }
 
@@ -263,17 +274,16 @@ public final class AppStore: ObservableObject {
     }
 
     public func newSession() {
-        guard !state.running else { return }
         state.pending = .new
         creatingProject = defaultProject()
+        controlPending = .new
         let req = Wire.requestNew(id: client.nextID())
         let box = self
         Task.detached { await box.run(req) }
     }
 
     public func refreshList() {
-        guard !state.running else { return }
-        state.pending = .list
+        controlPending = .list
         let req = Wire.requestList(id: client.nextID())
         let box = self
         Task.detached { await box.run(req) }
@@ -289,47 +299,31 @@ public final class AppStore: ObservableObject {
         client.cwd = path
     }
 
+    /// Switches the visible session. Runs keep streaming in their own runtime
+    /// and process, so switching never blocks on a running session.
     public func open(_ id: String) {
-        guard !state.running, id != state.current else { return }
+        guard id != state.current else { return }
         state.current = id
         applyProject(for: id)
-        state.todos = []
-        state.attachments = []
-        state.newAssistantLine = false
-        state.runHadTools = false
-        state.newest = -1
-        loadingSession = id
-        if let cached = sessionCache[id] {
-            // Instant switch from cache; a background refresh keeps it fresh.
-            state.lines = cached
-        } else {
-            state.lines = []
+        state.autoScroll = true
+        if !state.running {
+            state.pending = .load
+            controlPending = .load(id)
+            let req = Wire.requestLoad(id: client.nextID(), session: id)
+            let box = self
+            Task.detached { await box.run(req) }
         }
-        state.pending = .load
-        let req = Wire.requestLoad(id: client.nextID(), session: id)
-        let box = self
-        Task.detached { await box.run(req) }
     }
 
     public func stop() {
         guard state.running else { return }
         state.status = .stopping
-        stopRequested = true
-        client.cancel()
-    }
-
-    private func finishCancelled() {
-        stopRequested = false
-        state.running = false
-        state.status = .stopped
-        state.activity = ""
-        state.runStartedAt = nil
-        state.pending = .none
-        state.toolCounts = ToolCounts()
-        state.toolName = ""
-        state.thinkingTokens = 0
-        state.thinkCJK = 0
-        state.thinkOther = 0
+        state.stopRequested = true
+        if let c = sessionClients[state.current] {
+            c.cancel()
+        } else {
+            client.cancel()
+        }
     }
 
     public func toggleResources() {
@@ -379,10 +373,7 @@ public final class AppStore: ObservableObject {
         state.sessionMeta[id] = meta
         if state.current == id {
             state.current = ""
-            state.lines = []
-        state.newAssistantLine = false
-        state.runHadTools = false
-            state.newest = -1
+            state.runtimes.removeValue(forKey: id)
         }
         state.idleExpanded = true
         saveMeta()
@@ -396,17 +387,14 @@ public final class AppStore: ObservableObject {
         state.sessionMeta[id] = meta
         if state.current == id {
             state.current = ""
-            state.lines = []
-        state.newAssistantLine = false
-        state.runHadTools = false
-            state.newest = -1
+            state.runtimes.removeValue(forKey: id)
         }
         saveMeta()
     }
 
     /// Brings an idle or archived session back to the active list and opens it.
     public func restoreSession(_ id: String) {
-        guard state.running == false else { return }
+        guard !state.isRunning(id) else { return }
         var meta = state.sessionMeta[id] ?? SessionMeta()
         meta.place = .active
         state.sessionMeta[id] = meta
@@ -423,13 +411,12 @@ public final class AppStore: ObservableObject {
         state.sessions.removeAll { $0.id == id }
         if state.current == id {
             state.current = ""
-            state.lines = []
-        state.newAssistantLine = false
-        state.runHadTools = false
-            state.newest = -1
+            state.runtimes.removeValue(forKey: id)
         }
         SessionFiles.delete(id: id, env: env)
-        sessionCache.removeValue(forKey: id)
+        sessionClients[id]?.cancel()
+        sessionClients.removeValue(forKey: id)
+        state.runtimes.removeValue(forKey: id)
         saveMeta()
     }
 
@@ -482,10 +469,8 @@ public final class AppStore: ObservableObject {
         ProjectStore.save(state.projects, file: TextUtil.projectsFile(env: env))
     }
 
+    /// Control-plane requests (list / new / load) share one kiwi process.
     private func run(_ request: String) async {
-        // Lines arrive on the reader thread; buffer them and drain on the main
-        // actor at ~30fps so a burst of deltas costs one redraw instead of one
-        // redraw per delta.
         let buffer = LineBuffer()
         let flusher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -502,134 +487,211 @@ public final class AppStore: ObservableObject {
         for raw in buffer.drain() { handleLine(raw) }
     }
 
+    /// A session run on its own kiwi process, so runs in different sessions
+    /// stream in parallel.
+    private func runSession(_ request: String, session sid: String, client c: KiwiClient) async {
+        let buffer = LineBuffer()
+        let flusher = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 33_000_000)
+                let lines = buffer.drain()
+                guard let self else { return }
+                for raw in lines { self.handleSessionLine(raw, session: sid) }
+            }
+        }
+        _ = await c.sendStreaming(request) { raw in
+            buffer.append(raw)
+        }
+        flusher.cancel()
+        for raw in buffer.drain() { handleSessionLine(raw, session: sid) }
+    }
+
+    /// Lazily creates the persistent kiwi process for a session.
+    private func sessionClient(_ sid: String) -> KiwiClient {
+        if let c = sessionClients[sid] { return c }
+        let c = KiwiClient(binary: client.binary, env: client.env, versionLabel: client.versionLabel)
+        c.cwd = projectPath(for: sid)
+        sessionClients[sid] = c
+        return c
+    }
+
+    private func projectPath(for sid: String) -> String {
+        if let p = state.project(of: sid), state.projects.contains(where: { $0.path == p }) { return p }
+        if !state.activeProject.isEmpty { return state.activeProject }
+        return state.cwd
+    }
+
+    private func title(for sid: String) -> String {
+        for r in state.sessions where r.id == sid { return r.title.isEmpty ? "新会话" : r.title }
+        return "新会话"
+    }
+
     private func handleLine(_ raw: String) {
         guard let obj = Wire.parse(raw) else { return }
+        guard Wire.string(obj["type"]) == "response" else { return }
+        let ok = Wire.bool(obj["ok"], fallback: false)
+        let p = controlPending
+        controlPending = .none
+        switch p {
+        case .list:
+            if ok { state.sessions = mergeLocalSessions(rows: Wire.sessions(fromResponse: obj)) }
+        case .new:
+            if ok {
+                let sid = Wire.resultString(obj)
+                if !sid.isEmpty {
+                    state.runtimes[sid] = SessionRuntime()
+                    state.runtimes.removeValue(forKey: "")
+                    state.current = sid
+                    registerNewSession(sid)
+                }
+            }
+            controlPending = .list
+            let req = Wire.requestList(id: client.nextID())
+            let box = self
+            Task.detached { await box.run(req) }
+        case .newForSend:
+            handleNewForSend(obj, ok: ok)
+        case .load(let target):
+            if ok {
+                var rt = state.runtimes[target] ?? SessionRuntime()
+                if !rt.running {
+                    rt.lines = Wire.messages(fromResponse: obj)
+                    rt.newest = -1
+                    rt.newAssistantLine = false
+                    state.runtimes[target] = rt
+                }
+            }
+        case .none:
+            break
+        }
+    }
+
+    private func handleNewForSend(_ obj: [String: Any], ok: Bool) {
+        let sid = Wire.resultString(obj)
+        guard ok && !sid.isEmpty else {
+            var draft = state.runtimes[""] ?? SessionRuntime()
+            draft.running = false
+            draft.status = .error
+            draft.activity = ""
+            draft.runStartedAt = nil
+            draft.stopRequested = false
+            draft.pending = .none
+            let emsg = Wire.string(obj["error"])
+            draft.lines.append(Line(kind: .error, marker: "!", text: "无法创建会话：\(TextUtil.clipPreview(emsg, max: 120))"))
+            state.runtimes[""] = draft
+            return
+        }
+        var draft = state.runtimes[""] ?? SessionRuntime()
+        state.runtimes.removeValue(forKey: "")
+        let adopt = state.current.isEmpty
+        let q = draft.queuedPrompt
+        let imgs = draft.queuedImages
+        draft.queuedPrompt = ""
+        draft.queuedImages = []
+        draft.pending = .send
+        draft.running = true
+        draft.status = .running
+        state.runtimes[sid] = draft
+        if adopt { state.current = sid }
+        registerNewSession(sid)
+        if draft.stopRequested {
+            var rt = state.runtimes[sid] ?? SessionRuntime()
+            rt.running = false
+            rt.status = .stopped
+            rt.activity = ""
+            rt.runStartedAt = nil
+            rt.stopRequested = false
+            rt.pending = .none
+            state.runtimes[sid] = rt
+            return
+        }
+        let model = pendingNewModel.isEmpty ? state.model : pendingNewModel
+        let c = sessionClient(sid)
+        let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: q, maxTurns: 12, model: model, images: imgs)
+        let box = self
+        Task.detached { await box.runSession(req, session: sid, client: c) }
+    }
+
+    /// Applies one streaming line to a session's runtime (and therefore to the
+    /// visible state when that session is the current one).
+    private func handleSessionLine(_ raw: String, session sid: String) {
+        guard let obj = Wire.parse(raw) else { return }
         let ty = Wire.string(obj["type"])
+        var rt = state.runtimes[sid] ?? SessionRuntime()
         if ty == "cancelled" {
-            finishCancelled()
+            rt.running = false
+            rt.status = .stopped
+            rt.activity = ""
+            rt.runStartedAt = nil
+            rt.pending = .none
+            rt.toolCounts = ToolCounts()
+            rt.toolName = ""
+            rt.thinkingTokens = 0
+            rt.thinkCJK = 0
+            rt.thinkOther = 0
+            rt.stopRequested = false
+            state.runtimes[sid] = rt
             return
         }
         if ty == "response" {
             let ok = Wire.bool(obj["ok"], fallback: false)
-            let p = state.pending
-            state.pending = .none
-            switch p {
-            case .list:
-                if ok { state.sessions = mergeLocalSessions(rows: Wire.sessions(fromResponse: obj)) }
-            case .new:
-                if ok {
-                    let sid = Wire.resultString(obj)
-                    if !sid.isEmpty {
-                        state.current = sid
-                        state.lines = []
-                        state.newAssistantLine = false
-                        state.runHadTools = false
-                        state.newest = -1
-                        registerNewSession(sid)
-                    }
-                }
-                state.pending = .list
-                let req = Wire.requestList(id: client.nextID())
-                let box = self
-                Task.detached { await box.run(req) }
-            case .newForSend:
-                let sid = Wire.resultString(obj)
-                if ok && !sid.isEmpty {
-                    state.current = sid
-                    registerNewSession(sid)
-                    let q = state.queuedPrompt
-                    state.queuedPrompt = ""
-                    let imgs = queuedImages
-                    queuedImages = []
-                    if stopRequested {
-                        finishCancelled()
-                        return
-                    }
-                    state.pending = .send
-                    state.running = true
-                    state.status = .running
-                    let req = Wire.requestSend(id: client.nextID(), session: sid, prompt: q, maxTurns: 12, model: state.model, images: imgs)
-                    let box = self
-                    Task.detached { await box.run(req) }
-                } else {
-                    state.running = false
-                    state.status = .error
-                    state.activity = ""
-                    state.runStartedAt = nil
-                    let emsg = Wire.string(obj["error"])
-                    state.lines.append(Line(kind: .error, marker: "!", text: "无法创建会话：\(TextUtil.clipPreview(emsg, max: 120))"))
-                }
-            case .load:
-                if ok {
-                    let lines = Wire.messages(fromResponse: obj)
-                    let target = loadingSession
-                    sessionCache[target] = lines
-                    if state.current == target {
-                        state.lines = lines
-                        state.newest = -1
-                        state.newAssistantLine = false
-                    }
-                }
-            case .send:
-                state.running = false
-                state.status = ok ? .ready : .error
-                state.activity = ""
-                state.runStartedAt = nil
-                sessionCache[state.current] = state.lines
-                if ok {
-                    let reply = state.lines.last(where: { $0.kind == .assistant })?.text ?? ""
-                    onRunFinished?(state.current, state.currentTitle, reply)
-                }
-                if !ok { EventReducer.pushError(&state, Wire.string(obj["error"])) }
-                state.pending = .list
-                let req = Wire.requestList(id: client.nextID())
-                let box = self
-                Task.detached { await box.run(req) }
-            case .none:
-                break
+            rt.running = false
+            rt.status = ok ? .ready : .error
+            rt.activity = ""
+            rt.runStartedAt = nil
+            rt.pending = .none
+            rt.stopRequested = false
+            if !ok { EventReducer.pushError(&rt, Wire.string(obj["error"])) }
+            state.runtimes[sid] = rt
+            if ok {
+                let reply = rt.lines.last(where: { $0.kind == .assistant })?.text ?? ""
+                onRunFinished?(sid, title(for: sid), reply)
             }
+            controlPending = .list
+            let req = Wire.requestList(id: client.nextID())
+            let box = self
+            Task.detached { await box.run(req) }
             return
         }
         if ty == "ready" { return }
-        let n0 = state.lines.count
-        let hadEmptyAssistant = state.lines.last?.kind == .assistant && state.lines.last?.text.isEmpty == true
-        EventReducer.applyEvent(&state, obj)
-        // Phase status mirrors Sweet / kiwi's own TUI.
+        let n0 = rt.lines.count
+        let hadEmptyAssistant = rt.lines.last?.kind == .assistant && rt.lines.last?.text.isEmpty == true
+        EventReducer.applyEvent(&rt, obj)
         switch ty {
         case "turn.start":
-            state.activity = "正在等待模型响应"
+            rt.activity = "正在等待模型响应"
         case "thinking.delta":
-            state.activity = "正在思考"
+            rt.activity = "正在思考"
         case "text.delta":
-            state.activity = "正在回答"
+            rt.activity = "正在回答"
         case "tool.start":
-            let name = state.toolName
-            state.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name)"
+            let name = rt.toolName
+            rt.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name)"
         case "tool.end":
-            if state.toolCounts.running > 0 {
-                let name = state.toolName
-                state.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name)"
+            if rt.toolCounts.running > 0 {
+                let name = rt.toolName
+                rt.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name)"
             } else {
-                state.activity = "正在思考下一步"
+                rt.activity = "正在思考下一步"
             }
         case "retry":
             let att = Wire.int(obj["attempt"])
-            state.activity = att > 0 ? "正在重试（第 \(att) 次）" : "正在重试"
+            rt.activity = att > 0 ? "正在重试（第 \(att) 次）" : "正在重试"
         case "run.end", "error":
-            state.activity = ""
+            rt.activity = ""
         default:
             break
         }
-        if state.lines.count > n0 {
-            var k = state.lines.count - 1
+        if rt.lines.count > n0 {
+            var k = rt.lines.count - 1
             while k >= n0 {
-                if !state.lines[k].text.isEmpty { state.newest = k; break }
+                if !rt.lines[k].text.isEmpty { rt.newest = k; break }
                 k -= 1
             }
-        } else if hadEmptyAssistant, let last = state.lines.last, last.kind == .assistant, !last.text.isEmpty {
-            // The first streamed delta fills the placeholder row: highlight it once.
-            state.newest = state.lines.count - 1
+        } else if hadEmptyAssistant, let last = rt.lines.last, last.kind == .assistant, !last.text.isEmpty {
+            rt.newest = rt.lines.count - 1
         }
+        state.runtimes[sid] = rt
     }
 
     /// Commits and pushes the working directory's changes (the header's 发布 button).
@@ -641,7 +703,6 @@ public final class AppStore: ObservableObject {
     /// Files a freshly created session (even with no messages yet) into the
     /// sidebar and persists its metadata so it survives refresh and relaunch.
     func registerNewSession(_ sid: String) {
-        if state.lines.isEmpty { sessionCache[sid] = [] }
         if !state.sessions.contains(where: { $0.id == sid }) {
             state.sessions.insert(SessionRow(id: sid, title: "", messages: 0), at: 0)
         }
