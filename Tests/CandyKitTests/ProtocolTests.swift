@@ -12,16 +12,24 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(s.lines[0].text, "Hi there")
 
         EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"tool.start\",\"turn\":1,\"id\":\"c1\",\"name\":\"codemode\",\"args\":\"{\\\"code\\\":\\\"await tools.bash({command: echo hi})\\\"}\"}")!)
-        XCTAssertEqual(s.lines.last?.kind, .toolActive)
-        XCTAssertEqual(s.toolSummaryRow, 1)
+        // Tools add no transcript rows; only the status label reflects them.
+        XCTAssertEqual(s.lines.count, 1)
+        XCTAssertEqual(s.toolCounts.running, 1)
+        XCTAssertEqual(s.toolName, "codemode")
+        XCTAssertTrue(s.newAssistantLine)
 
         EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"tool.end\",\"turn\":1,\"id\":\"c1\",\"name\":\"codemode\",\"ok\":true,\"duration_ms\":12,\"output\":\"hi\",\"error\":\"\",\"nested\":[{\"tool\":\"bash\",\"ms\":3,\"ok\":true,\"out_len\":2,\"args\":\"echo hi\"}]}")!)
-        XCTAssertEqual(s.lines[1].kind, .tool)
-        XCTAssertEqual(s.lines[1].marker, "✓")
-        XCTAssertEqual(s.lines[1].text, "运行了 1 个命令")
+        XCTAssertEqual(s.lines.count, 1)
+        XCTAssertEqual(s.toolCounts.running, 0)
+        XCTAssertEqual(s.toolCounts.cmds, 1)
+        XCTAssertEqual(s.toolName, "")
+        XCTAssertTrue(s.newAssistantLine)
+
+        // Text from the next turn opens a fresh assistant line.
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"text.delta\",\"text\":\"Done\"}")!)
         XCTAssertEqual(s.lines.count, 2)
-        XCTAssertFalse(s.lines.contains { $0.kind == .nested })
-        XCTAssertFalse(s.lines.contains { $0.kind == .output })
+        XCTAssertEqual(s.lines[1].kind, .assistant)
+        XCTAssertEqual(s.lines[1].text, "Done")
 
         EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"run.end\",\"turns\":1,\"elapsed_ms\":500,\"prompt_tokens\":10,\"completion_tokens\":5,\"tool_calls\":1,\"error\":\"\"}")!)
         XCTAssertEqual(s.lines.last?.kind, .meta)

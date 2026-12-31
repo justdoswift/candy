@@ -159,10 +159,11 @@ public final class AppStore: ObservableObject {
             state.current = first.id
             applyProject(for: first.id)
             let r2 = await client.call(Wire.requestLoad(id: 2, session: first.id))
-            if let obj = Wire.parse(r2) { state.lines = Wire.messages(fromResponse: obj) }
+            if let obj = Wire.parse(r2) { state.lines = Wire.messages(fromResponse: obj); state.newAssistantLine = false }
         }
         adoptOrphanSessions()
         state.status = .ready
+        state.bootstrapped = true
     }
 
     /// Sessions without a project (or whose project was removed) are filed under the
@@ -208,7 +209,6 @@ public final class AppStore: ObservableObject {
         state.newest = state.lines.count - 2
         state.running = true
         state.status = .running
-        state.toolSummaryRow = -1
         state.toolCounts = ToolCounts()
         state.toolName = ""
         state.thinkingTokens = 0
@@ -263,6 +263,7 @@ public final class AppStore: ObservableObject {
         state.current = id
         applyProject(for: id)
         state.lines = []
+        state.newAssistantLine = false
         state.newest = -1
         state.pending = .load
         let req = Wire.requestLoad(id: client.nextID(), session: id)
@@ -300,6 +301,7 @@ public final class AppStore: ObservableObject {
         if state.current == id {
             state.current = ""
             state.lines = []
+        state.newAssistantLine = false
             state.newest = -1
         }
         state.idleExpanded = true
@@ -315,6 +317,7 @@ public final class AppStore: ObservableObject {
         if state.current == id {
             state.current = ""
             state.lines = []
+        state.newAssistantLine = false
             state.newest = -1
         }
         saveMeta()
@@ -340,6 +343,7 @@ public final class AppStore: ObservableObject {
         if state.current == id {
             state.current = ""
             state.lines = []
+        state.newAssistantLine = false
             state.newest = -1
         }
         SessionFiles.delete(id: id, env: env)
@@ -429,6 +433,7 @@ public final class AppStore: ObservableObject {
                     if !sid.isEmpty {
                         state.current = sid
                         state.lines = []
+                        state.newAssistantLine = false
                         state.newest = -1
                         registerNewSession(sid)
                     }
@@ -459,7 +464,7 @@ public final class AppStore: ObservableObject {
                     state.lines.append(Line(kind: .error, marker: "!", text: "无法创建会话：\(TextUtil.clipPreview(emsg, max: 120))"))
                 }
             case .load:
-                if ok { state.lines = Wire.messages(fromResponse: obj); state.newest = -1 }
+                if ok { state.lines = Wire.messages(fromResponse: obj); state.newest = -1; state.newAssistantLine = false }
             case .send:
                 state.running = false
                 state.status = ok ? .ready : .error

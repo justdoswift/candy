@@ -39,7 +39,6 @@ enum SnapshotRunner {
         s.lines = [
             Line(kind: .user, marker: "❯", text: "把客户端重写成 SwiftUI，先搭核心再补界面"),
             Line(kind: .assistant, marker: " ", text: "好的，我先看现有实现和后端协议，再清空目录重建。\n\n### 要点\n- 核心逻辑 `CandyKit`\n- 界面 **SwiftUI**\n\n```swift\nlet app = CandyApp()\n```"),
-            Line(kind: .tool, marker: "✓", text: "运行了 1 个命令"),
             Line(kind: .meta, marker: " ", text: "── 1 轮 · 1 秒 · 15 词元 ──"),
         ]
         switch scenario {

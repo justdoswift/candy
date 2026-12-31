@@ -39,6 +39,10 @@ struct TranscriptView: View {
                             })
                     }
                 }
+                // Anchor at the bottom from the very first layout pass so the
+                // transcript never flashes its top before jumping to the end.
+                .defaultScrollAnchor(.bottom)
+                .opacity(store.state.bootstrapped ? 1 : 0)
                 // Follow the content height, so streaming text growing inside
                 // one message still scrolls (not only when a new line lands).
                 .onPreferenceChange(TranscriptHeightKey.self) { _ in
@@ -99,9 +103,10 @@ struct LineRowView: View, Equatable {
 
     private var padTop: CGFloat {
         switch line.kind {
-        case .user: return idx > 0 ? 26 : 0
+        case .user: return idx > 0 ? 24 : 0
         case .assistant:
-            if prevKind == .user { return 10 }
+            if prevKind == .user { return 12 }
+            if prevKind == .assistant { return 16 }
             if let p = prevKind, [.tool, .toolActive, .nested, .output, .meta, .hint, .error].contains(p) { return 16 }
             return 0
         case .tool, .toolActive:
@@ -157,8 +162,9 @@ struct LineRowView: View, Equatable {
                     .fill(Theme.accent)
                     .frame(width: 3)
                 Text(line.text)
-                    .font(.system(size: fontSize, design: .monospaced))
+                    .font(.system(size: Theme.readingSize))
                     .foregroundStyle(Theme.ink)
+                    .lineSpacing(7)
                     .textSelection(.enabled)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)

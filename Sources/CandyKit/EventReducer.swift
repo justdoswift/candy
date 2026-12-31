@@ -6,9 +6,8 @@ public enum EventReducer {
         let ty = Wire.string(object["type"])
         switch ty {
         case "turn.start":
-            // Each turn gets its own Sweet-style tool summary and thinking tally.
+            // Reset the per-turn thinking tally and tool state.
             s.toolCounts = ToolCounts()
-            s.toolSummaryRow = -1
             s.toolName = ""
             s.thinkingTokens = 0
             s.thinkCJK = 0
@@ -21,17 +20,18 @@ public enum EventReducer {
             s.thinkingTokens = s.thinkCJK + (s.thinkOther + 3) / 4
         case "text.delta":
             let txt = Wire.string(object["text"])
-            if let last = s.lines.indices.last, s.lines[last].kind == .assistant {
+            if !s.newAssistantLine, let last = s.lines.indices.last, s.lines[last].kind == .assistant {
                 s.lines[last].text += txt
             } else {
                 s.lines.append(Line(kind: .assistant, marker: " ", text: txt))
+                s.newAssistantLine = false
             }
         case "tool.start":
             let name = Wire.string(object["name"])
             let depth = Wire.int(object["depth"])
             if depth == 0 && !name.isEmpty { s.toolName = name }
             s.toolCounts.running += 1
-            upsertSummary(&s)
+            s.newAssistantLine = true
         case "tool.end":
             let ok = Wire.bool(object["ok"], fallback: true)
             s.toolCounts.running = max(0, s.toolCounts.running - 1)
@@ -42,7 +42,7 @@ public enum EventReducer {
                 bumpTool(&s.toolCounts, Wire.string(object["name"]))
             }
             if s.toolCounts.running == 0 { s.toolName = "" }
-            upsertSummary(&s)
+            s.newAssistantLine = true
             let err = Wire.string(object["error"])
             if !err.isEmpty {
                 s.lines.append(Line(kind: .error, marker: "!", text: "工具执行出错：\(TextUtil.clipPreview(err, max: 120))"))
@@ -76,35 +76,6 @@ public enum EventReducer {
         case "search", "grep", "glob", "find", "rg": c.searches += 1
         case "": break
         default: c.other += 1
-        }
-    }
-
-    /// Sweet-style one-line summary: 运行了 1 个命令，查看了 2 个文件，修改了 1 个文件 …
-    public static func summaryText(_ c: ToolCounts) -> String {
-        var parts: [String] = []
-        if c.cmds > 0 { parts.append("运行了 \(c.cmds) 个命令") }
-        if c.reads > 0 { parts.append("查看了 \(c.reads) 个文件") }
-        if c.searches > 0 { parts.append("搜索了 \(c.searches) 次") }
-        if c.edits > 0 { parts.append("修改了 \(c.edits) 个文件") }
-        if c.other > 0 { parts.append("调用了 \(c.other) 个工具") }
-        if parts.isEmpty { return c.running > 0 ? "正在运行工具" : "调用了 1 个工具" }
-        return parts.joined(separator: "，")
-    }
-
-    private static func upsertSummary(_ s: inout AppState) {
-        let running = s.toolCounts.running > 0
-        let failed = s.toolCounts.failed > 0
-        let marker = running ? "●" : (failed ? "✗" : "✓")
-        let kind: LineKind = running ? .toolActive : .tool
-        let text = summaryText(s.toolCounts)
-        if s.toolSummaryRow >= 0, s.toolSummaryRow < s.lines.count,
-           s.lines[s.toolSummaryRow].kind == .tool || s.lines[s.toolSummaryRow].kind == .toolActive {
-            s.lines[s.toolSummaryRow].kind = kind
-            s.lines[s.toolSummaryRow].marker = marker
-            s.lines[s.toolSummaryRow].text = text
-        } else {
-            s.lines.append(Line(kind: kind, marker: marker, text: text))
-            s.toolSummaryRow = s.lines.count - 1
         }
     }
 

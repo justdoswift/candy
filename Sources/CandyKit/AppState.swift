@@ -33,9 +33,14 @@ public struct AppState: Sendable {
     public var thinkOther: Int = 0
     /// Name of the currently running top-level tool (for the status label).
     public var toolName: String = ""
-    /// Sweet-style collapsed tool summary for the current turn.
+    /// Per-turn tool tally (drives the running-tool status label).
     public var toolCounts: ToolCounts = ToolCounts()
-    public var toolSummaryRow: Int = -1
+    /// Set after a tool call so the next text delta opens a new assistant line
+    /// instead of being appended to the previous turn's answer.
+    public var newAssistantLine: Bool = false
+    /// True once bootstrap finished loading the first session (hides the
+    /// initial layout pass so nothing flashes on launch).
+    public var bootstrapped: Bool = false
     public var models: [ModelRow] = []
     public var model: String = ""
     public var modelMenu: Bool = false
