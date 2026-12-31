@@ -62,3 +62,31 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         completionHandler()
     }
 }
+
+/// Unread count shown as the Dock tile badge; cleared when Candy becomes active.
+@MainActor
+final class DockBadge {
+    static var count = 0
+    private static var observer: NSObjectProtocol?
+
+    static func install() {
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in clear() }
+        }
+    }
+
+    static func increment() {
+        count += 1
+        NSApp.dockTile.badgeLabel = "\(count)"
+    }
+
+    static func clear() {
+        count = 0
+        NSApp.dockTile.badgeLabel = nil
+    }
+}

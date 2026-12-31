@@ -3,6 +3,7 @@ import CandyKit
 
 struct TranscriptView: View {
     @ObservedObject var store: AppStore
+    @EnvironmentObject private var themes: ThemeController
 
     @ViewBuilder private var content: some View {
         if store.state.lines.isEmpty {
@@ -11,7 +12,7 @@ struct TranscriptView: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(store.state.lines.enumerated()), id: \.element.id) { idx, ln in
                     let lastAssistant = store.state.lines.lastIndex(where: { $0.kind == .assistant })
-                    LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, thinking: store.state.running && idx == store.state.lines.count - 1 && ln.kind == .assistant && ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant)
+                    LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, thinking: store.state.running && idx == store.state.lines.count - 1 && ln.kind == .assistant && ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
                         .equatable()
                         .id(ln.id)
                 }
@@ -94,11 +95,13 @@ struct LineRowView: View, Equatable {
     let fresh: Bool
     var thinking: Bool = false
     var streaming: Bool = false
+    var themeID: String = ""
     @State private var highlight: Bool = true
 
     nonisolated static func == (lhs: LineRowView, rhs: LineRowView) -> Bool {
         lhs.line == rhs.line && lhs.prevKind == rhs.prevKind && lhs.idx == rhs.idx
             && lhs.fresh == rhs.fresh && lhs.thinking == rhs.thinking && lhs.streaming == rhs.streaming
+            && lhs.themeID == rhs.themeID
     }
 
     private var padTop: CGFloat {

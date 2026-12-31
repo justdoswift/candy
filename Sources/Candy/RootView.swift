@@ -40,7 +40,7 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.18), value: store.state.settingsOpen)
         .animation(.easeOut(duration: 0.18), value: store.state.updateDialogOpen)
-        .id(themes.themeID)
+        .animation(.easeInOut(duration: 0.22), value: themes.themeID)
         .environment(\.colorScheme, themes.current.dark ? .dark : .light)
         .ignoresSafeArea(.container, edges: .all)
         .coordinateSpace(name: "root")

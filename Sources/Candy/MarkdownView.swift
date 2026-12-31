@@ -116,7 +116,7 @@ enum MarkdownRenderer {
                 var piece = AttributedString(current)
                 if isCode {
                     piece.font = .system(size: max(11, size - 1.5), design: .monospaced)
-                    piece.foregroundColor = ink
+                    piece.foregroundColor = CodeSyntax.inlineColor(current)
                 } else if currentCJK == true {
                     piece.font = ReadingFont.chinese(size: size, weight: effWeight, italic: isItalic)
                     piece.foregroundColor = link != nil ? accent : color
@@ -247,7 +247,62 @@ enum MarkdownRenderer {
 /// Lightweight GitHub-light style syntax colouring for fenced code blocks
 /// (Gexi uses chroma's github style on light surfaces).
 enum CodeSyntax {
-    enum Kind { case plain, keyword, string, comment, number, type }
+    enum Kind { case plain, keyword, string, comment, number, type, command, flag, variable }
+
+    /// Semantic color for inline code, following Sweet TUI's One Dark rules:
+    /// plain identifiers orange, paths green, commands/shortcuts cyan,
+    /// versions/hashes purple, URLs link blue.
+    enum InlineKind { case plain, path, command, version, link }
+
+    private static let inlineFileExt: Set<String> = ["go", "md", "json", "jsonl", "yaml", "yml", "toml", "txt", "sh", "bash", "zsh", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "css", "html", "rs", "java", "kt", "swift", "rb", "php", "sql", "xml", "png", "jpg", "jpeg", "gif", "svg", "pdf", "lock", "log", "ini", "cfg", "conf", "env", "mod", "sum"]
+
+    private static let inlineCommandPrefixes: [String] = ["go ", "git ", "gh ", "npm ", "pnpm ", "yarn ", "bun ", "node ", "python", "pip ", "make ", "cargo ", "docker ", "kubectl ", "brew ", "ls ", "cat ", "cd ", "cp ", "mv ", "rm ", "mkdir ", "grep ", "rg ", "sed ", "awk ", "curl ", "wget ", "ssh ", "scp ", "tar ", "zip ", "unzip ", "open ", "defaults ", "plutil ", "codesign ", "xcrun ", "spctl ", "hdiutil ", "swift ", "xcodebuild ", "gofmt ", "sh ", "bash ", "zsh ", "env ", "sudo ", "chmod ", "kill ", "ps ", "lsof ", "df ", "du ", "scripts/"]
+
+    static func inlineKind(_ raw: String) -> InlineKind {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty { return .plain }
+        if s.hasPrefix("http://") || s.hasPrefix("https://") || s.hasPrefix("ftp://") { return .link }
+        // Version like v1.2 / 0.0.5 or a git hash.
+        let versionLike = s.range(of: #"^v?\d+\.\d+(\.\d+)?([-+][0-9A-Za-z.-]+)?$"#, options: .regularExpression) != nil
+        if versionLike { return .version }
+        let hexHash = s.range(of: #"^[0-9a-fA-F]{7,40}$"#, options: .regularExpression) != nil
+            && s.rangeOfCharacter(from: CharacterSet(charactersIn: "abcdefABCDEF")) != nil
+        if hexHash { return .version }
+        if s.hasPrefix("⌘") || s.hasPrefix("⌥") || s.hasPrefix("⇧") || s.hasPrefix("⌃") { return .command }
+        for mod in ["Ctrl+", "Cmd+", "Command+", "Alt+", "Option+", "Shift+", "Meta+"] where s.hasPrefix(mod) { return .command }
+        // Paths: slash-prefixed, relative, or a bare ascii path / file name with an extension.
+        if s.contains("/"), !s.contains("\n"), !s.contains("\t") {
+            if s.hasPrefix("/") || s.hasPrefix("./") || s.hasPrefix("../") || s.hasPrefix("~/") {
+                let trimmed = s.drop { $0 == "." || $0 == "~" || $0 == "/" }
+                if let f = trimmed.first, f.isASCII, f != " " { return .path }
+            }
+            if !s.contains(" ") && !s.hasPrefix("/") && !s.hasSuffix("/") {
+                let ascii = s.unicodeScalars.allSatisfy { $0.value < 128 && $0.value > 32 }
+                if ascii && s.contains(where: { $0.isLetter }) { return .path }
+            }
+        }
+        let ext = (s as NSString).pathExtension.lowercased()
+        if !ext.isEmpty && inlineFileExt.contains(ext) { return .path }
+        if s.contains(" ") || s.contains("\t") {
+            for prefix in inlineCommandPrefixes where s.hasPrefix(prefix) { return .command }
+        }
+        return .plain
+    }
+
+    static func inlineColor(_ code: String) -> Color {
+        switch inlineKind(code) {
+        case .plain:
+            return Theme.isDark ? Color(hex: 0xD19A66) : Color(hex: 0xA15A0A)
+        case .path:
+            return Theme.isDark ? Color(hex: 0x98C379) : Color(hex: 0x1E7A3A)
+        case .command:
+            return Theme.isDark ? Color(hex: 0x56B6C2) : Color(hex: 0x0B7285)
+        case .version:
+            return Theme.isDark ? Color(hex: 0xC678DD) : Color(hex: 0x7B3FB8)
+        case .link:
+            return Theme.accent
+        }
+    }
 
     private static let keywords: [String: Set<String>] = [
         "swift": ["func", "let", "var", "if", "else", "guard", "return", "struct", "class", "enum", "protocol", "import", "public", "private", "internal", "fileprivate", "static", "async", "await", "try", "catch", "throw", "throws", "switch", "case", "default", "for", "in", "while", "break", "continue", "extension", "init", "self", "nil", "true", "false", "some", "any", "where", "defer", "mutating", "final", "override", "required", "convenience", "typealias", "associatedtype", "operator", "inout", "repeat"],
@@ -266,21 +321,28 @@ enum CodeSyntax {
 
     static func color(_ kind: Kind) -> Color {
         if Theme.isDark {
+            // One Dark palette (same as Sweet TUI's code blocks).
             switch kind {
-            case .keyword: return Color(hex: 0xFF7B72)
-            case .string: return Color(hex: 0xA5D6FF)
+            case .keyword: return Color(hex: 0xC678DD)
+            case .string: return Color(hex: 0x98C379)
             case .comment: return Color(hex: 0x8B949E)
-            case .number: return Color(hex: 0x79C0FF)
-            case .type: return Color(hex: 0xD2A8FF)
+            case .number: return Color(hex: 0xD19A66)
+            case .type: return Color(hex: 0xE5C07B)
+            case .command: return Color(hex: 0x61AFEF)
+            case .flag: return Color(hex: 0x56B6C2)
+            case .variable: return Color(hex: 0xFFA657)
             case .plain: return Theme.ink2
             }
         }
         switch kind {
-        case .keyword: return Color(hex: 0xCF222E)
-        case .string: return Color(hex: 0x0A3069)
+        case .keyword: return Color(hex: 0x9B3FB5)
+        case .string: return Color(hex: 0x1E7A3A)
         case .comment: return Color(hex: 0x6E7781)
-        case .number: return Color(hex: 0x0550AE)
-        case .type: return Color(hex: 0x8250DF)
+        case .number: return Color(hex: 0xA15A0A)
+        case .type: return Color(hex: 0x1F5FA8)
+        case .command: return Color(hex: 0x0B7285)
+        case .flag: return Color(hex: 0x0B7285)
+        case .variable: return Color(hex: 0x9A3E1A)
         case .plain: return Theme.ink2
         }
     }
@@ -305,6 +367,8 @@ enum CodeSyntax {
         let chars = Array(line)
         let kw = keywords[lang] ?? []
         let hash = hashComment.contains(lang)
+        let isShell = lang == "sh"
+        var atCmd = true
         var out: [(String, Kind)] = []
         var plain = ""
         var prevWord = ""
@@ -329,13 +393,13 @@ enum CodeSyntax {
                 }
                 let end = min(j, chars.count)
                 emit(String(chars[i..<end]), .string)
-                i = end; prevWord = ""; continue
+                i = end; prevWord = ""; atCmd = false; continue
             }
             if c.isNumber {
                 var j = i
                 while j < chars.count, chars[j].isNumber || chars[j].isLetter || chars[j] == "." || chars[j] == "_" { j += 1 }
                 emit(String(chars[i..<j]), .number)
-                i = j; prevWord = ""; continue
+                i = j; prevWord = ""; atCmd = false; continue
             }
             if c.isLetter || c == "_" {
                 var j = i
@@ -343,11 +407,30 @@ enum CodeSyntax {
                 let word = String(chars[i..<j])
                 let kind: Kind
                 if kw.contains(word) { kind = .keyword }
+                else if isShell && atCmd { kind = .command }
                 else if ["func", "def", "function", "class", "struct", "enum", "protocol", "type", "interface", "fn"].contains(prevWord) { kind = .type }
                 else if let f = word.first, f.isUppercase { kind = .type }
                 else { kind = .plain }
                 if kind == .plain { plain += word } else { emit(word, kind) }
-                prevWord = word; i = j; continue
+                prevWord = word; i = j; atCmd = false; continue
+            }
+            if isShell && c == "$" {
+                var j = i + 1
+                if j < chars.count, chars[j] == "{" {
+                    while j < chars.count, chars[j] != "}" { j += 1 }
+                    if j < chars.count { j += 1 }
+                } else {
+                    while j < chars.count, chars[j].isLetter || chars[j].isNumber || chars[j] == "_" { j += 1 }
+                }
+                if j > i + 1 { emit(String(chars[i..<j]), .variable); i = j; atCmd = false; continue }
+            }
+            if isShell && c == "-" && i + 1 < chars.count && (chars[i + 1].isLetter || chars[i + 1] == "-") {
+                var j = i + 1
+                while j < chars.count, chars[j].isLetter || chars[j].isNumber || chars[j] == "-" || chars[j] == "_" { j += 1 }
+                emit(String(chars[i..<j]), .flag); i = j; atCmd = false; continue
+            }
+            if isShell && (c == "|" || c == "&" || c == ";" || c == "(") {
+                plain.append(c); i += 1; atCmd = true; continue
             }
             plain.append(c); i += 1
         }

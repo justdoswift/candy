@@ -29,8 +29,10 @@ struct CandyApp: App {
                     await store.bootstrap()
                     store.startUpdatePolling()
                     Notifier.shared.setup()
+                    DockBadge.install()
                     store.onRunFinished = { sid, title, reply in
                         guard !NSApp.isActive else { return }
+                        DockBadge.increment()
                         Notifier.shared.notifyFinished(sessionID: sid, title: title, body: Notifier.firstLine(reply))
                     }
                     Notifier.shared.onOpenSession = { sid in
