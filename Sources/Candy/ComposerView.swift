@@ -5,7 +5,6 @@ struct ComposerView: View {
     @ObservedObject var store: AppStore
     let narrow: Bool
     @FocusState private var focused: Bool
-    @State private var hoverInfo = false
     @State private var hoverModel = false
     @State private var hoveredModelRow: String?
 
@@ -110,29 +109,11 @@ struct ComposerView: View {
         HStack(spacing: 6) {
             modelChip
             Spacer(minLength: 8)
-            infoButton
             contextRing
             speedBadge
             sendButton
         }
         .frame(height: 28)
-    }
-
-    private var infoButton: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.18)) {
-                store.state.infoOpen.toggle()
-                store.state.modelMenu = false
-            }
-        } label: {
-            Image(systemName: "info.circle")
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(store.state.infoOpen ? Theme.ink : Theme.muted)
-                .modifier(HoverGlassCircle(hovered: hoverInfo || store.state.infoOpen, diameter: 24))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hoverInfo = $0 }
     }
 
     private var modelChip: some View {
