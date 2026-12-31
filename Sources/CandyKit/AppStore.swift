@@ -38,7 +38,31 @@ public final class AppStore: ObservableObject {
         }
         state.projects = ProjectStore.load(file: TextUtil.projectsFile(env: env))
         state.sessionMeta = SessionMetaStore.load(file: SessionMetaStore.file(env: env))
+        adoptOrphanSessions()
         state.status = .ready
+    }
+
+    /// Sessions without a project (or whose project was removed) are filed under the
+    /// active project, else the first project, so they collapse with their project.
+    public func adoptOrphanSessions() {
+        let fallback = state.activeProject.isEmpty ? (state.projects.first?.path ?? "") : state.activeProject
+        guard !fallback.isEmpty else { return }
+        let paths = Set(state.projects.map(\.path))
+        var changed = false
+        for row in state.sessions {
+            var meta = state.sessionMeta[row.id] ?? SessionMeta()
+            guard meta.place == .active else { continue }
+            if meta.project == nil || !(meta.project.map { paths.contains($0) } ?? false) {
+                meta.project = fallback
+                state.sessionMeta[row.id] = meta
+                changed = true
+            }
+        }
+        if changed { saveMeta() }
+    }
+
+    private func defaultProject() -> String {
+        state.activeProject.isEmpty ? (state.projects.first?.path ?? "") : state.activeProject
     }
 
     public func send() {
@@ -55,7 +79,7 @@ public final class AppStore: ObservableObject {
         if state.current.isEmpty {
             state.pending = .newForSend
             state.queuedPrompt = prompt
-            creatingProject = state.activeProject
+            creatingProject = defaultProject()
             let req = Wire.requestNew(id: client.nextID())
             let box = self
             Task.detached { await box.run(req) }
@@ -70,7 +94,7 @@ public final class AppStore: ObservableObject {
     public func newSession() {
         guard !state.running else { return }
         state.pending = .new
-        creatingProject = state.activeProject
+        creatingProject = defaultProject()
         let req = Wire.requestNew(id: client.nextID())
         let box = self
         Task.detached { await box.run(req) }
