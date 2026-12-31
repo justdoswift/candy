@@ -47,7 +47,7 @@ struct MainPanel: View {
         HStack(spacing: 4) {
             // Title strip: icon + session name (Gexi header chip: 22 high, pad 6, gap 4)
             HStack(spacing: 4) {
-                SweetLogo(size: 14)
+                KiwiLogo(size: 14)
                 Text(store.state.panelTitle)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.ink)

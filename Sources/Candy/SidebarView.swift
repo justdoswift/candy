@@ -167,7 +167,7 @@ struct SessionRowView: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    SweetLogo(size: 14)
+                    KiwiLogo(size: 14)
                         .opacity(idle ? 0.55 : 1)
                     Text(title)
                         .font(.system(size: 11.5))

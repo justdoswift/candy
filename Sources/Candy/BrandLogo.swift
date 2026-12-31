@@ -7,6 +7,27 @@ enum BrandLogo {
         guard let url = FontRegistrar.bundledResourceURL("sweet", "png") else { return nil }
         return NSImage(contentsOf: url)
     }()
+    static let kiwiImage: NSImage? = {
+        guard let url = FontRegistrar.bundledResourceURL("kiwi", "png") else { return nil }
+        return NSImage(contentsOf: url)
+    }()
+}
+
+/// The kiwi brand mark: a green kiwi cross-section (docs/kiwi-icon).
+struct KiwiLogo: View {
+    var size: CGFloat = 14
+
+    var body: some View {
+        if let img = BrandLogo.kiwiImage {
+            Image(nsImage: img)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+        } else {
+            SweetLogo(size: size)
+        }
+    }
 }
 
 struct SweetLogo: View {
