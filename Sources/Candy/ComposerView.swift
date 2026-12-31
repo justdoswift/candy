@@ -483,7 +483,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.5"
+    static let version = "0.0.6"
 }
 
 /// Live run status rendered beside the composer without rebuilding the
