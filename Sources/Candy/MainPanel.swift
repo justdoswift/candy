@@ -18,14 +18,17 @@ struct MainPanel: View {
                     .padding(.leading, store.state.sideCollapsed ? 134 : (narrow ? 17 : 21))
                     .padding(.trailing, narrow ? 17 : 21)
                 VStack(spacing: 0) {
+                    // Transcript spans the full panel width (it may extend past
+                    // the centered composer); only the composer is capped at 840.
                     TranscriptView(store: store)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, narrow ? 16 : 24)
 
                     ComposerView(store: store, narrow: narrow)
                         .frame(maxWidth: 840)
                         .frame(maxWidth: .infinity)
+                        .padding(.horizontal, narrow ? 16 : 24)
                 }
-                .padding(.horizontal, narrow ? 16 : 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
