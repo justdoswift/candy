@@ -8,13 +8,76 @@ public final class AppStore: ObservableObject {
     public let client: KiwiClient
     public let env: [String: String]
     public let binaryLabel: String
+    public let appVersion: String
     private var creatingProject: String = ""
+    @Published public var updateStatus: UpdateStatus = .idle
+    private var updatePollTask: Task<Void, Never>?
+    @Published public var resourceSnapshot: ResourceSnapshot = .empty
+    private var resourceTask: Task<Void, Never>?
 
-    public init(client: KiwiClient, env: [String: String] = ProcessInfo.processInfo.environment) {
+    public init(client: KiwiClient, env: [String: String] = ProcessInfo.processInfo.environment, appVersion: String = "0.0.4") {
         self.client = client
         self.env = env
+        self.appVersion = appVersion
         self.state = AppState()
         self.binaryLabel = client.versionLabel
+    }
+
+    public var readyUpdate: (info: UpdateInfo, app: URL)? {
+        if case .ready(let info, let app) = updateStatus { return (info, app) }
+        return nil
+    }
+
+    /// Starts the launch-time check and a periodic recheck (every 30 minutes).
+    public func startUpdatePolling() {
+        guard env["CANDY_DISABLE_UPDATE_CHECK"] != "1" else { return }
+        guard updatePollTask == nil else { return }
+        updatePollTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            while !Task.isCancelled {
+                await self?.checkForUpdates(manual: false)
+                try? await Task.sleep(nanoseconds: 1800_000_000_000)
+            }
+        }
+    }
+
+    /// Checks the feed; when a newer version exists it downloads and extracts
+    /// it automatically, ending in .ready(info, appURL).
+    public func checkForUpdates(manual: Bool = true) async {
+        switch updateStatus {
+        case .checking, .downloading: return
+        case .ready: return
+        default: break
+        }
+        updateStatus = .checking
+        do {
+            guard let info = try await UpdateChecker.check(currentVersion: appVersion) else {
+                updateStatus = .upToDate
+                return
+            }
+            updateStatus = .downloading(info)
+            let archive = try await UpdateChecker.download(info)
+            let app = try await UpdateChecker.extractApp(from: archive)
+            updateStatus = .ready(info, app)
+        } catch {
+            if manual {
+                updateStatus = .failed(error.localizedDescription)
+            } else {
+                updateStatus = .idle
+            }
+        }
+    }
+
+    /// Replaces the running bundle with the downloaded app and relaunches.
+    public func installReadyUpdate() {
+        guard let ready = readyUpdate else { return }
+        let target = Bundle.main.bundleURL
+        do {
+            try UpdateChecker.installAndRelaunch(newApp: ready.app, target: target)
+            NSApp.terminate(nil)
+        } catch {
+            updateStatus = .failed(error.localizedDescription)
+        }
     }
 
     public func bootstrap() async {
@@ -83,6 +146,7 @@ public final class AppStore: ObservableObject {
         state.input = ""
         state.lines.append(Line(kind: .user, marker: "❯", text: prompt))
         state.lines.append(Line(kind: .assistant, marker: " ", text: ""))
+        state.newest = state.lines.count - 2
         state.running = true
         state.status = .running
         state.toolRow = -1
@@ -136,7 +200,31 @@ public final class AppStore: ObservableObject {
         client.cancel()
     }
 
+    public func toggleResources() {
+        state.resourceOpen.toggle()
+        state.settingsOpen = false
+        state.modelMenu = false
+        state.infoOpen = false
+        if state.resourceOpen {
+            resourceTask?.cancel()
+            resourceTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    let snap = await ResourceSampler.sample()
+                    guard let self, !Task.isCancelled else { break }
+                    self.resourceSnapshot = snap
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+            }
+        } else {
+            resourceTask?.cancel()
+            resourceTask = nil
+        }
+    }
+
     public func openSettings(_ tab: SettingsTab = .models) {
+        state.resourceOpen = false
+        resourceTask?.cancel()
+        resourceTask = nil
         state.settingsOpen = true
         state.settingsTab = tab
         state.modelMenu = false
@@ -317,6 +405,7 @@ public final class AppStore: ObservableObject {
         }
         if ty == "ready" { return }
         let n0 = state.lines.count
+        let hadEmptyAssistant = state.lines.last?.kind == .assistant && state.lines.last?.text.isEmpty == true
         EventReducer.applyEvent(&state, obj)
         if state.lines.count > n0 {
             var k = state.lines.count - 1
@@ -324,6 +413,9 @@ public final class AppStore: ObservableObject {
                 if !state.lines[k].text.isEmpty { state.newest = k; break }
                 k -= 1
             }
+        } else if hadEmptyAssistant, let last = state.lines.last, last.kind == .assistant, !last.text.isEmpty {
+            // The first streamed delta fills the placeholder row: highlight it once.
+            state.newest = state.lines.count - 1
         }
     }
 

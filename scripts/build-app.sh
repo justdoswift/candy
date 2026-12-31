@@ -79,6 +79,13 @@ if [ "${CANDY_NOTARIZE:-0}" = "1" ] && [ -n "$SIGN_ID" ]; then
   xcrun stapler validate "$APP"
 fi
 
+if [ "${CANDY_ZIP:-0}" = "1" ]; then
+  ZIP="$ROOT/build/Candy-${VERSION}.zip"
+  rm -f "$ZIP"
+  ditto -c -k --keepParent "$APP" "$ZIP"
+  echo "Built $ZIP"
+fi
+
 if [ "${CANDY_DMG:-0}" = "1" ]; then
   DMG="$ROOT/build/Candy-${VERSION}.dmg"
   rm -f "$DMG"

@@ -4,6 +4,7 @@ import AppKit
 
 struct RootView: View {
     @ObservedObject var store: AppStore
+    @ObservedObject var themes: ThemeController
     @StateObject private var tooltip = TooltipModel()
 
     var body: some View {
@@ -26,17 +27,39 @@ struct RootView: View {
                 .padding(.leading, 78)
                 .padding(.top, 8)
 
+            if store.state.resourceOpen {
+                VStack(spacing: 0) {
+                    Spacer()
+                    HStack(spacing: 0) {
+                        ResourcePanel(store: store)
+                            .padding(.leading, 12)
+                            .padding(.bottom, 46)
+                        Spacer()
+                    }
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .bottomLeading)))
+            }
             if store.state.settingsOpen {
                 SettingsOverlay(store: store)
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
+            if store.state.updateDialogOpen, let ready = store.readyUpdate {
+                UpdateConfirmDialog(store: store, info: ready.info)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
+            TooltipOverlay()
+                .environmentObject(tooltip)
         }
-        .coordinateSpace(name: "root")
         .animation(.easeOut(duration: 0.18), value: store.state.settingsOpen)
+        .animation(.easeOut(duration: 0.18), value: store.state.resourceOpen)
+        .animation(.easeOut(duration: 0.18), value: store.state.updateDialogOpen)
+        .id(themes.themeID)
+        .environment(\.colorScheme, themes.current.dark ? .dark : .light)
         .ignoresSafeArea(.container, edges: .all)
-        .background(WindowConfigurator())
+        .coordinateSpace(name: "root")
+        .background(WindowConfigurator(background: NSColor(Theme.bg), isDark: themes.current.dark))
         .environmentObject(tooltip)
-        .overlay { TooltipOverlay().environmentObject(tooltip) }
+        .environmentObject(themes)
         .animation(.easeOut(duration: 0.2), value: store.state.sideCollapsed)
         .onKeyPress(.escape) { store.stop(); return .handled }
     }
@@ -46,16 +69,19 @@ struct RootView: View {
 /// native traffic lights on the same 16pt center line as the chrome buttons and
 /// the panel header.
 struct WindowConfigurator: NSViewRepresentable {
+    var background: NSColor = NSColor(srgbRed: 0xFA/255, green: 0xF9/255, blue: 0xF6/255, alpha: 1)
+    var isDark: Bool = false
+
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        DispatchQueue.main.async { context.coordinator.attach(view.window) }
+        DispatchQueue.main.async { context.coordinator.attach(view.window, background: background, isDark: isDark) }
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { context.coordinator.attach(nsView.window) }
+        DispatchQueue.main.async { context.coordinator.attach(nsView.window, background: background, isDark: isDark) }
     }
 
     @MainActor
@@ -63,14 +89,15 @@ struct WindowConfigurator: NSViewRepresentable {
         private weak var window: NSWindow?
         private var observer: NSObjectProtocol?
 
-        func attach(_ w: NSWindow?) {
+        func attach(_ w: NSWindow?, background: NSColor, isDark: Bool) {
             guard let w else { return }
+            w.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+            w.backgroundColor = background
             if window === w { align(w); return }
             window = w
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.styleMask.insert(.fullSizeContentView)
-            w.backgroundColor = NSColor(srgbRed: 0xFA/255, green: 0xF9/255, blue: 0xF6/255, alpha: 1)
             if observer == nil {
                 observer = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.align(w) }
@@ -141,7 +168,7 @@ struct HoverGlassCircle: ViewModifier {
         } else {
             content
                 .frame(width: diameter, height: diameter)
-                .background(Circle().fill(hovered ? Color(hex: 0x17171A, alpha: 0.10) : .clear))
+                .background(Circle().fill(hovered ? Theme.ink.opacity(0.08) : .clear))
         }
     }
 }
@@ -160,7 +187,7 @@ struct HoverGlassRect: ViewModifier {
         } else {
             content
                 .frame(height: height)
-                .background(RoundedRectangle(cornerRadius: radius).fill(hovered ? Color(hex: 0x17171A, alpha: 22/255) : .clear))
+                .background(RoundedRectangle(cornerRadius: radius).fill(hovered ? Theme.ink.opacity(0.08) : .clear))
         }
     }
 }

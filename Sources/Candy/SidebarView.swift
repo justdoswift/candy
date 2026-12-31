@@ -4,6 +4,7 @@ import CandyKit
 struct SidebarView: View {
     @ObservedObject var store: AppStore
     @State private var hoverProject: String = ""
+    @State private var hoverUpdate = false
 
     private var listContent: some View {
         VStack(spacing: 4) {
@@ -44,7 +45,24 @@ struct SidebarView: View {
             }
             HStack(spacing: 6) {
                 IconButton(symbol: "gearshape", help: "设置") { store.openSettings(.models) }
+                if let ready = store.readyUpdate {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) { store.state.updateDialogOpen = true }
+                    } label: {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundStyle(Theme.accent)
+                            .modifier(HoverGlassCircle(hovered: hoverUpdate, diameter: 26))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { hoverUpdate = $0 }
+                    .fastTooltip("新版本 \(ready.info.version) 已下载，点击更新")
+                }
                 Spacer()
+                IconButton(symbol: "gauge.with.dots.needle.33percent", help: "资源占用") {
+                    withAnimation(.easeOut(duration: 0.18)) { store.toggleResources() }
+                }
             }
             .padding(.leading, 10)
             .padding(.trailing, 10)
@@ -107,7 +125,7 @@ struct ProjectRowView: View {
         .padding(.trailing, 8)
         .frame(height: 32)
         .background(
-            Capsule().fill(active ? Color.white.opacity(0.82) : (hovered ? Color(hex: 0x17171A, alpha: 0.08) : .clear))
+            Capsule().fill(active ? Theme.selected.opacity(0.88) : (hovered ? Theme.hover.opacity(0.85) : .clear))
         )
         .contentShape(Capsule())
         .onHover { h in localHover = h; hoverProject = h ? project.path : (hoverProject == project.path ? "" : hoverProject) }
@@ -154,8 +172,8 @@ struct SessionRowView: View {
                 HStack(spacing: 8) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(selected ? Color(hex: 0x201F1C, alpha: 0.93) : Color.white.opacity(0.78))
-                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(selected ? Color.white.opacity(0.38) : Color(hex: 0x787264, alpha: 0.2), lineWidth: 1))
+                            .fill(selected ? Theme.ink : Theme.raised.opacity(0.75))
+                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(selected ? Theme.panel.opacity(0.35) : Theme.borderStrong.opacity(0.5), lineWidth: 1))
                         Image(systemName: "terminal")
                             .font(.system(size: 6.5, weight: .medium))
                             .foregroundStyle(selected ? Theme.panel : Theme.muted)
@@ -195,12 +213,12 @@ struct SessionRowView: View {
         .padding(.trailing, 4)
         .frame(height: 32)
         .background(
-            Capsule().fill(selected ? Color.white.opacity(0.93) : (hover ? Color.white.opacity(0.77) : .clear))
+            Capsule().fill(selected ? Theme.selected.opacity(0.95) : (hover ? Theme.hover.opacity(0.8) : .clear))
         )
         .overlay(
-            Capsule().stroke(selected ? Color.white.opacity(0.92) : .clear, lineWidth: 1)
+            Capsule().stroke(selected ? Theme.raised.opacity(0.5) : .clear, lineWidth: 1)
         )
-        .shadow(color: selected ? Color(red: 60/255, green: 56/255, blue: 48/255, opacity: 26/255) : .clear, radius: 4, x: 0, y: 2)
+        .shadow(color: selected ? Color.black.opacity(Theme.isDark ? 0.25 : 0.10) : .clear, radius: 4, x: 0, y: 2)
         .contentShape(Capsule())
         .contextMenu {
             if idle {

@@ -34,6 +34,8 @@ public struct AppState: Sendable {
     public var activeProject: String = ""
     public var infoOpen: Bool = false
     public var settingsOpen: Bool = false
+    public var resourceOpen: Bool = false
+    public var updateDialogOpen: Bool = false
     public var settingsTab: SettingsTab = .models
     public var sessionMeta: [String: SessionMeta] = [:]
     public var collapsedProjects: Set<String> = []

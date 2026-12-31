@@ -32,8 +32,8 @@ struct MainPanel: View {
         }
         .background(Theme.panel)
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(red: 1, green: 252/255, blue: 244/255, opacity: 0.75), lineWidth: 1))
-        .shadow(color: Color(red: 60/255, green: 56/255, blue: 48/255, opacity: 40/255), radius: 9, x: 0, y: 3)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.raised.opacity(0.45), lineWidth: 1))
+        .shadow(color: Color.black.opacity(Theme.isDark ? 0.30 : 0.16), radius: 9, x: 0, y: 3)
         .alert("发布到远程？", isPresented: $confirmingPublish) {
             Button("取消", role: .cancel) {}
             Button("发布") { runPublish() }
@@ -52,7 +52,7 @@ struct MainPanel: View {
                         .fill(Theme.ink)
                     Image(systemName: "terminal.fill")
                         .font(.system(size: 7, weight: .semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Theme.panel)
                 }
                 .frame(width: 14, height: 14)
                 Text(store.state.panelTitle)

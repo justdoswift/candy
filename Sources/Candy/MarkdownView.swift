@@ -20,7 +20,15 @@ enum FontRegistrar {
     /// Finds the bundled font without touching Bundle.module (which traps when a
     /// hand-assembled .app is missing the SwiftPM resource bundle).
     static func bundledFontURL() -> URL? {
-        let relative = "Candy_Candy.bundle/JetBrainsMonoNerdFontMono-Regular.ttf"
+        bundledResourceURL("JetBrainsMonoNerdFontMono-Regular", "ttf")
+    }
+
+    /// Looks up a resource inside Candy_Candy.bundle without Bundle.module.
+    static func bundledResourceURL(_ name: String, _ ext: String) -> URL? {
+        let relatives = [
+            "Candy_Candy.bundle/Contents/Resources/" + name + "." + ext,
+            "Candy_Candy.bundle/" + name + "." + ext,
+        ]
         var bases: [URL] = []
         if let r = Bundle.main.resourceURL { bases.append(r) }
         bases.append(Bundle.main.bundleURL)
@@ -29,8 +37,10 @@ enum FontRegistrar {
             bases.append(exeDir.deletingLastPathComponent().appendingPathComponent("Resources"))
         }
         for base in bases {
-            let candidate = base.appendingPathComponent(relative)
-            if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+            for relative in relatives {
+                let candidate = base.appendingPathComponent(relative)
+                if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+            }
         }
         return nil
     }
@@ -73,10 +83,10 @@ enum ReadingFont {
 }
 
 enum MarkdownRenderer {
-    private static let ink = Theme.ink
-    private static let ink2 = Theme.ink2
-    private static let muted = Theme.muted
-    private static let accent = Theme.accent
+    private static var ink: Color { Theme.ink }
+    private static var ink2: Color { Theme.ink2 }
+    private static var muted: Color { Theme.muted }
+    private static var accent: Color { Theme.accent }
 
     private static func isCJK(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.value {
@@ -110,7 +120,7 @@ enum MarkdownRenderer {
                 var piece = AttributedString(current)
                 if isCode {
                     piece.font = .system(size: max(11, size - 1.5), design: .monospaced)
-                    piece.backgroundColor = Color(hex: 0x17171A, alpha: 14/255)
+                    piece.backgroundColor = Theme.ink.opacity(0.06)
                     piece.foregroundColor = ink
                 } else if currentCJK == true {
                     piece.font = ReadingFont.chinese(size: size, weight: effWeight, italic: isItalic)
@@ -174,17 +184,131 @@ enum MarkdownRenderer {
                 }
                 let lines = code.components(separatedBy: "\n")
                 for (i, line) in lines.enumerated() {
-                    var piece = AttributedString(line)
-                    piece.font = ReadingFont.latin(size: 13.5, mono: true)
-                    piece.foregroundColor = ink2
-                    piece.backgroundColor = Color(hex: 0x17171A, alpha: 10/255)
-                    out.append(piece)
+                    for seg in CodeSyntax.segments(line: line, language: language) {
+                        var piece = AttributedString(seg.text)
+                        piece.font = ReadingFont.latin(size: 13.5, mono: true)
+                        piece.foregroundColor = CodeSyntax.color(seg.kind)
+                        piece.backgroundColor = Theme.ink.opacity(0.04)
+                        out.append(piece)
+                    }
                     appendText(i == lines.count - 1 ? "\n\n" : "\n", font: ReadingFont.latin(size: 13.5, mono: true), color: ink2)
                 }
             case .rule:
                 appendText("────────────────\n\n", font: ReadingFont.latin(size: 13), color: muted)
             }
         }
+        return out
+    }
+}
+
+/// Lightweight GitHub-light style syntax colouring for fenced code blocks
+/// (Gexi uses chroma's github style on light surfaces).
+enum CodeSyntax {
+    enum Kind { case plain, keyword, string, comment, number, type }
+
+    private static let keywords: [String: Set<String>] = [
+        "swift": ["func", "let", "var", "if", "else", "guard", "return", "struct", "class", "enum", "protocol", "import", "public", "private", "internal", "fileprivate", "static", "async", "await", "try", "catch", "throw", "throws", "switch", "case", "default", "for", "in", "while", "break", "continue", "extension", "init", "self", "nil", "true", "false", "some", "any", "where", "defer", "mutating", "final", "override", "required", "convenience", "typealias", "associatedtype", "operator", "inout", "repeat"],
+        "go": ["func", "package", "import", "var", "const", "type", "struct", "interface", "if", "else", "for", "range", "return", "go", "defer", "switch", "case", "default", "map", "chan", "select", "break", "continue", "fallthrough", "goto", "nil", "true", "false", "make", "new", "len", "cap", "append", "copy", "delete", "panic", "recover", "error", "string", "int", "int64", "uint", "uint64", "bool", "byte", "rune", "float64"],
+        "js": ["function", "const", "let", "var", "if", "else", "return", "import", "export", "from", "default", "class", "new", "async", "await", "try", "catch", "throw", "switch", "case", "break", "continue", "for", "while", "of", "in", "typeof", "instanceof", "null", "undefined", "true", "false", "this", "extends", "super", "yield", "static"],
+        "ts": ["function", "const", "let", "var", "if", "else", "return", "import", "export", "from", "default", "class", "new", "async", "await", "try", "catch", "throw", "switch", "case", "break", "continue", "for", "while", "of", "in", "typeof", "instanceof", "null", "undefined", "true", "false", "this", "extends", "super", "yield", "static", "interface", "type", "enum", "implements", "public", "private", "protected", "readonly", "as", "declare", "namespace"],
+        "python": ["def", "class", "import", "from", "as", "if", "elif", "else", "for", "while", "return", "try", "except", "finally", "with", "lambda", "pass", "break", "continue", "True", "False", "None", "and", "or", "not", "in", "is", "raise", "yield", "async", "await", "global", "nonlocal", "assert", "del"],
+        "sh": ["if", "then", "else", "elif", "fi", "for", "do", "done", "case", "esac", "while", "until", "function", "in", "return", "exit", "export", "local", "readonly", "echo", "cd", "set", "unset", "source"],
+        "json": ["true", "false", "null"],
+        "c": ["if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "return", "struct", "enum", "union", "typedef", "const", "static", "void", "int", "char", "long", "short", "float", "double", "unsigned", "signed", "sizeof", "include", "define", "class", "public", "private", "protected", "namespace", "template", "using", "new", "delete", "true", "false", "nullptr"],
+        "rust": ["fn", "let", "mut", "if", "else", "match", "for", "while", "loop", "return", "struct", "enum", "trait", "impl", "use", "mod", "pub", "const", "static", "async", "await", "move", "ref", "self", "Self", "super", "crate", "where", "type", "unsafe", "extern", "true", "false", "Some", "None", "Ok", "Err"],
+    ]
+
+    private static let hashComment: Set<String> = ["python", "sh", "yaml", "yml", "ruby", "rb"]
+    private static let known: Set<String> = ["swift", "go", "js", "ts", "python", "sh", "json", "c", "rust", "html", "css", "sql", "md", "yaml"]
+
+    static func color(_ kind: Kind) -> Color {
+        if Theme.isDark {
+            switch kind {
+            case .keyword: return Color(hex: 0xFF7B72)
+            case .string: return Color(hex: 0xA5D6FF)
+            case .comment: return Color(hex: 0x8B949E)
+            case .number: return Color(hex: 0x79C0FF)
+            case .type: return Color(hex: 0xD2A8FF)
+            case .plain: return Theme.ink2
+            }
+        }
+        switch kind {
+        case .keyword: return Color(hex: 0xCF222E)
+        case .string: return Color(hex: 0x0A3069)
+        case .comment: return Color(hex: 0x6E7781)
+        case .number: return Color(hex: 0x0550AE)
+        case .type: return Color(hex: 0x8250DF)
+        case .plain: return Theme.ink2
+        }
+    }
+
+    private static func canonical(_ language: String) -> String {
+        switch language.lowercased().trimmingCharacters(in: .whitespaces) {
+        case "golang": return "go"
+        case "javascript", "jsx", "mjs", "cjs": return "js"
+        case "typescript", "tsx": return "ts"
+        case "py": return "python"
+        case "bash", "zsh", "shell": return "sh"
+        case "c++", "cpp", "h", "hpp": return "c"
+        case "rs": return "rust"
+        case "yml": return "yaml"
+        default: return language.lowercased().trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    static func segments(line: String, language: String) -> [(text: String, kind: Kind)] {
+        let lang = canonical(language)
+        guard known.contains(lang), !line.isEmpty else { return line.isEmpty ? [] : [(line, .plain)] }
+        let chars = Array(line)
+        let kw = keywords[lang] ?? []
+        let hash = hashComment.contains(lang)
+        var out: [(String, Kind)] = []
+        var plain = ""
+        var prevWord = ""
+        func flush() { if !plain.isEmpty { out.append((plain, .plain)); plain = "" } }
+        func emit(_ s: String, _ k: Kind) { flush(); out.append((s, k)) }
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if hash && c == "#" {
+                emit(String(chars[i...]), .comment); break
+            }
+            if !hash && c == "/" && i + 1 < chars.count && chars[i + 1] == "/" {
+                emit(String(chars[i...]), .comment); break
+            }
+            if c == "\"" || c == "'" || c == "`" {
+                let quote = c
+                var j = i + 1
+                while j < chars.count {
+                    if chars[j] == "\\" { j += 2; continue }
+                    if chars[j] == quote { j += 1; break }
+                    j += 1
+                }
+                let end = min(j, chars.count)
+                emit(String(chars[i..<end]), .string)
+                i = end; prevWord = ""; continue
+            }
+            if c.isNumber {
+                var j = i
+                while j < chars.count, chars[j].isNumber || chars[j].isLetter || chars[j] == "." || chars[j] == "_" { j += 1 }
+                emit(String(chars[i..<j]), .number)
+                i = j; prevWord = ""; continue
+            }
+            if c.isLetter || c == "_" {
+                var j = i
+                while j < chars.count, chars[j].isLetter || chars[j].isNumber || chars[j] == "_" { j += 1 }
+                let word = String(chars[i..<j])
+                let kind: Kind
+                if kw.contains(word) { kind = .keyword }
+                else if ["func", "def", "function", "class", "struct", "enum", "protocol", "type", "interface", "fn"].contains(prevWord) { kind = .type }
+                else if let f = word.first, f.isUppercase { kind = .type }
+                else { kind = .plain }
+                if kind == .plain { plain += word } else { emit(word, kind) }
+                prevWord = word; i = j; continue
+            }
+            plain.append(c); i += 1
+        }
+        flush()
         return out
     }
 }

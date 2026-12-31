@@ -157,7 +157,7 @@ struct ComposerView: View {
             : (store.state.ctxTokens > 0 ? Theme.accent : Theme.muted.opacity(0.55))
         return ZStack {
             Circle()
-                .stroke(Color(hex: 0x17171A, alpha: 26/255), lineWidth: 1.5)
+                .stroke(Theme.ink.opacity(0.10), lineWidth: 1.5)
             if ratio > 0 {
                 Circle()
                     .trim(from: 0, to: ratio)
@@ -190,7 +190,7 @@ struct ComposerView: View {
                 } else {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(store.state.canSend ? Color.white : Theme.muted)
+                        .foregroundStyle(store.state.canSend ? Theme.accentInk : Theme.muted)
                 }
             }
             .frame(width: 28, height: 28)
@@ -223,7 +223,7 @@ struct ModelRowSurface: ViewModifier {
                 RoundedRectangle(cornerRadius: 7)
                     .fill(
                         selected ? Theme.accent.opacity(0.16)
-                        : (hovered ? Color(hex: 0x17171A, alpha: 9/255) : .clear)
+                        : (hovered ? Theme.ink.opacity(0.05) : .clear)
                     )
             )
         }
@@ -245,8 +245,8 @@ struct GlassSendCircle: ViewModifier {
         } else {
             content.background(
                 Circle().fill(
-                    running ? Color(hex: 0x1F1E1C, alpha: 18/255)
-                    : (active ? Theme.accent : Color(hex: 0x1F1E1C, alpha: 12/255))
+                    running ? Theme.ink.opacity(0.07)
+                    : (active ? Theme.accent : Theme.ink.opacity(0.05))
                 )
             )
         }
@@ -263,9 +263,9 @@ struct GlassSurface: ViewModifier {
         } else {
             content.background(
                 RoundedRectangle(cornerRadius: radius)
-                    .fill(Color.white)
-                    .overlay(RoundedRectangle(cornerRadius: radius).stroke(Color(hex: 0x17171A, alpha: 14/255), lineWidth: 1))
-                    .shadow(color: Color(red: 17/255, green: 17/255, blue: 26/255, opacity: 0.10), radius: 14, x: 0, y: 6)
+                    .fill(Theme.raised)
+                    .overlay(RoundedRectangle(cornerRadius: radius).stroke(Theme.hair, lineWidth: 1))
+                    .shadow(color: Color.black.opacity(Theme.isDark ? 0.30 : 0.10), radius: 14, x: 0, y: 6)
             )
         }
     }
@@ -281,7 +281,7 @@ struct GlassPill: ViewModifier {
         } else {
             content.background(
                 RoundedRectangle(cornerRadius: radius)
-                    .fill(Color(hex: 0x17171A, alpha: 8/255))
+                    .fill(Theme.ink.opacity(0.05))
             )
         }
     }
@@ -303,9 +303,9 @@ struct InfoPopup: View {
         .frame(width: 196)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color(hex: 0xFAF9F6, alpha: 0.96))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.9), lineWidth: 1))
-                .shadow(color: Color(red: 60/255, green: 56/255, blue: 48/255, opacity: 0.18), radius: 12, x: 0, y: 8)
+                .fill(Theme.panel.opacity(0.96))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.raised.opacity(0.6), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.18), radius: 12, x: 0, y: 8)
         )
     }
 

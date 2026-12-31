@@ -56,13 +56,16 @@ struct TooltipOverlay: View {
     var body: some View {
         GeometryReader { geo in
             let debug = SnapshotContext.debugTooltip
+            // Convert from the named root space into this overlay's own space.
+            let origin = geo.frame(in: .named("root")).origin
+            let rootSize = geo.frame(in: .named("root")).size
             if let text = debug?.text ?? tooltip.text {
                 let r = debug?.rect ?? tooltip.rect
                 let bubbleHeight: CGFloat = 22
-                let gap: CGFloat = 10
-                let fitsBelow = r.maxY + gap + bubbleHeight <= geo.size.height - 6
-                let y = fitsBelow ? r.maxY + gap + bubbleHeight / 2 : r.minY - gap - bubbleHeight / 2
-                let x = min(max(r.midX, 60), geo.size.width - 60)
+                let gap: CGFloat = 6
+                let fitsBelow = r.maxY + gap + bubbleHeight <= rootSize.height - 4
+                let yRoot = fitsBelow ? r.maxY + gap + bubbleHeight / 2 : r.minY - gap - bubbleHeight / 2
+                let xRoot = min(max(r.midX, 60), max(60, rootSize.width - 60))
                 Text(text)
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white)
@@ -70,7 +73,7 @@ struct TooltipOverlay: View {
                     .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x17171A, alpha: 0.92)))
                     .fixedSize()
-                    .position(x: x, y: y)
+                    .position(x: xRoot - origin.x, y: yRoot - origin.y)
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
                     .allowsHitTesting(false)
             }

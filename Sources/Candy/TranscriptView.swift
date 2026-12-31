@@ -10,7 +10,7 @@ struct TranscriptView: View {
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(store.state.lines.enumerated()), id: \.element.id) { idx, ln in
-                    LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty)
+                    LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, thinking: store.state.running && idx == store.state.lines.count - 1 && ln.kind == .assistant && ln.text.isEmpty)
                         .id(ln.id)
                 }
             }
@@ -49,6 +49,7 @@ struct LineRowView: View {
     let prevKind: LineKind?
     let idx: Int
     let fresh: Bool
+    var thinking: Bool = false
     @State private var highlight: Bool = true
 
     private var padTop: CGFloat {
@@ -121,14 +122,14 @@ struct LineRowView: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(fresh && highlight ? Color(red: 112/255, green: 104/255, blue: 88/255, opacity: 34/255) : .clear)
+                    .fill(fresh && highlight ? Theme.accent.opacity(0.18) : .clear)
             )
             .padding(.top, padTop)
-            .onAppear {
+            .task(id: fresh) {
                 guard fresh else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    withAnimation(.easeOut(duration: 0.35)) { highlight = false }
-                }
+                highlight = true
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                withAnimation(.easeOut(duration: 0.35)) { highlight = false }
             }
         } else {
             HStack(alignment: .top, spacing: 6) {
@@ -143,20 +144,24 @@ struct LineRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(fresh && highlight ? Color(red: 112/255, green: 104/255, blue: 88/255, opacity: 34/255) : .clear)
+                    .fill(fresh && highlight ? Theme.accent.opacity(0.18) : .clear)
             )
-            .onAppear {
+            .task(id: fresh) {
                 guard fresh else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    withAnimation(.easeOut(duration: 0.35)) { highlight = false }
-                }
+                highlight = true
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                withAnimation(.easeOut(duration: 0.35)) { highlight = false }
             }
         }
     }
 
     @ViewBuilder private var content: some View {
         if line.kind == .assistant {
-            MarkdownTextView(text: line.text)
+            if thinking {
+                ThinkingIndicator()
+            } else {
+                MarkdownTextView(text: line.text)
+            }
         } else if line.kind == .tool || line.kind == .toolActive || line.kind == .nested {
             let (main, dur) = TextUtil.splitDuration(line.text)
             let (name, args) = TextUtil.splitCall(main)
@@ -180,6 +185,30 @@ struct LineRowView: View {
                 .foregroundStyle(contentColor)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// Waiting-for-first-token indicator shown under the user's message.
+struct ThinkingIndicator: View {
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    ForEach(0..<3, id: \.self) { i in
+                        let wave = max(0, sin(t * 4.2 - Double(i) * 0.9))
+                        Circle()
+                            .fill(Theme.accent.opacity(0.35 + 0.65 * wave))
+                            .frame(width: 5, height: 5)
+                            .scaleEffect(0.8 + 0.35 * wave)
+                    }
+                }
+                Text("正在思考")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+            }
+            .frame(height: 22)
         }
     }
 }

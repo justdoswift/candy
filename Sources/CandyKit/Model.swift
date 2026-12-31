@@ -79,12 +79,14 @@ public struct SessionMeta: Codable, Sendable, Equatable {
 }
 
 public enum SettingsTab: String, Sendable, CaseIterable {
+    case theme
     case models
     case archive
     case about
 
     public var title: String {
         switch self {
+        case .theme: "主题"
         case .models: "模型"
         case .archive: "归档"
         case .about: "关于"
@@ -93,6 +95,7 @@ public enum SettingsTab: String, Sendable, CaseIterable {
 
     public var symbol: String {
         switch self {
+        case .theme: "paintpalette"
         case .models: "cpu"
         case .archive: "archivebox"
         case .about: "info.circle"

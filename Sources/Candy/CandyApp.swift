@@ -4,6 +4,7 @@ import CandyKit
 @main
 struct CandyApp: App {
     @StateObject private var store: AppStore
+    @StateObject private var themes: ThemeController
 
     init() {
         FontRegistrar.registerBundledFonts()
@@ -16,14 +17,18 @@ struct CandyApp: App {
         let exe = args.first ?? ""
         let binary = KiwiLocator.resolve(env: env, executable: exe)
         let client = KiwiClient(binary: binary, env: env)
-        _store = StateObject(wrappedValue: AppStore(client: client, env: env))
+        _store = StateObject(wrappedValue: AppStore(client: client, env: env, appVersion: CandyVersion.version))
+        _themes = StateObject(wrappedValue: ThemeController(env: env))
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView(store: store)
+            RootView(store: store, themes: themes)
                 .frame(minWidth: 760, minHeight: 520)
-                .task { await store.bootstrap() }
+                .task {
+                    await store.bootstrap()
+                    store.startUpdatePolling()
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1080, height: 720)
