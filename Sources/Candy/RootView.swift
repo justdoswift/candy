@@ -89,6 +89,24 @@ struct WindowConfigurator: NSViewRepresentable {
     }
 }
 
+/// Native drag/double-click-zoom handle used behind custom header chrome.
+struct WindowDragHandle: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                window?.performZoom(nil)
+            } else {
+                window?.performDrag(with: event)
+            }
+        }
+    }
+}
+
 struct TopChrome: View {
     @ObservedObject var store: AppStore
     var body: some View {

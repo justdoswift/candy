@@ -22,7 +22,10 @@ public final class AppStore: ObservableObject {
         let r3 = await client.call(Wire.encode(["id": 3, "method": "workspace"]))
         let r4 = await client.call(Wire.encode(["id": 4, "method": "models"]))
         if let obj = Wire.parse(r1) { state.sessions = Wire.sessions(fromResponse: obj) }
-        if let obj = Wire.parse(r3) { state.repo = Wire.resultString(obj, key: "repo") }
+        if let obj = Wire.parse(r3) {
+            state.repo = Wire.resultString(obj, key: "repo")
+            state.cwd = Wire.resultString(obj, key: "cwd")
+        }
         if let obj = Wire.parse(r4) {
             state.models = Wire.models(fromResponse: obj)
             state.model = Wire.resultString(obj, key: "current")
@@ -191,7 +194,10 @@ public final class AppStore: ObservableObject {
 
     public func selectProject(_ path: String) {
         state.activeProject = path
-        if !path.isEmpty { state.repo = TextUtil.pathBase(path) }
+        if !path.isEmpty {
+            state.repo = TextUtil.pathBase(path)
+            state.cwd = path
+        }
         client.cwd = path
     }
 
@@ -199,6 +205,7 @@ public final class AppStore: ObservableObject {
         state.activeProject = path
         state.collapsedProjects.remove(path)
         state.repo = TextUtil.pathBase(path)
+        state.cwd = path
         client.cwd = path
         newSession()
     }
@@ -285,6 +292,12 @@ public final class AppStore: ObservableObject {
         }
     }
 
+    /// Commits and pushes the working directory's changes (the header's 发布 button).
+    public func publish() async -> GitPublisher.Result {
+        let dir = state.cwd.isEmpty ? state.activeProject : state.cwd
+        return await GitPublisher.publish(cwd: dir)
+    }
+
     private func assignProjectIfNeeded(_ sid: String) {
         guard !creatingProject.isEmpty else { return }
         var meta = state.sessionMeta[sid] ?? SessionMeta()
@@ -342,6 +355,58 @@ public enum SessionMetaStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? encoder.encode(meta) { try? data.write(to: URL(fileURLWithPath: file), options: .atomic) }
+    }
+}
+
+public enum GitPublisher {
+    public struct Result: Sendable, Equatable {
+        public let ok: Bool
+        public let message: String
+        public init(ok: Bool, message: String) { self.ok = ok; self.message = message }
+    }
+
+    public static func publish(cwd: String) async -> Result {
+        guard !cwd.isEmpty else { return Result(ok: false, message: "没有工作目录") }
+        let dir = URL(fileURLWithPath: cwd)
+        guard FileManager.default.fileExists(atPath: dir.path) else {
+            return Result(ok: false, message: "目录不存在")
+        }
+        let status = await runGit(["status", "--porcelain"], cwd: dir)
+        guard status.code == 0 else { return Result(ok: false, message: "不是 git 仓库") }
+        if status.out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return Result(ok: true, message: "没有可发布的改动")
+        }
+        let add = await runGit(["add", "-A"], cwd: dir)
+        guard add.code == 0 else { return Result(ok: false, message: add.err.isEmpty ? "暂存失败" : add.err) }
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let commit = await runGit(["commit", "-m", "发布 \(stamp)"], cwd: dir)
+        guard commit.code == 0 else { return Result(ok: false, message: commit.err.isEmpty ? "提交失败" : commit.err) }
+        let push = await runGit(["push"], cwd: dir)
+        guard push.code == 0 else { return Result(ok: false, message: push.err.isEmpty ? "推送失败" : push.err) }
+        return Result(ok: true, message: "已发布")
+    }
+
+    private static func runGit(_ args: [String], cwd: URL) async -> (code: Int32, out: String, err: String) {
+        await withCheckedContinuation { (cont: CheckedContinuation<(code: Int32, out: String, err: String), Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+                p.arguments = args
+                p.currentDirectoryURL = cwd
+                let outPipe = Pipe(); let errPipe = Pipe()
+                p.standardOutput = outPipe; p.standardError = errPipe
+                do { try p.run() } catch {
+                    cont.resume(returning: (-1, "", "无法运行 git"))
+                    return
+                }
+                let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                let out = String(data: outData, encoding: .utf8) ?? ""
+                let err = String(data: errData, encoding: .utf8) ?? ""
+                cont.resume(returning: (p.terminationStatus, out.trimmingCharacters(in: .whitespacesAndNewlines), err.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+        }
     }
 }
 

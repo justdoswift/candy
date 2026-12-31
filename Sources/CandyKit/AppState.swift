@@ -23,6 +23,7 @@ public struct AppState: Sendable {
     public var model: String = ""
     public var modelMenu: Bool = false
     public var repo: String = ""
+    public var cwd: String = ""
     public var ctxTokens: Int = 0
     public var ctxWindow: Int = 0
     public var speedTPS: Int = 0

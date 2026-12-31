@@ -37,14 +37,7 @@ struct ComposerView: View {
             .padding(.top, 14)
             .padding(.horizontal, 18)
             .padding(.bottom, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 22)
-                    .fill(Color.white)
-                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color(hex: 0x17171A, alpha: 16/255), lineWidth: 1))
-                    .shadow(color: Color(red: 17/255, green: 17/255, blue: 26/255, opacity: 0.12), radius: 1, x: 0, y: 1)
-                    .shadow(color: Color(red: 17/255, green: 17/255, blue: 26/255, opacity: 0.14), radius: 6, x: 0, y: 3)
-                    .shadow(color: Color(red: 17/255, green: 17/255, blue: 26/255, opacity: 0.22), radius: 24, x: 0, y: 12)
-            )
+            .modifier(GlassSurface(radius: 22))
         }
         .padding(.bottom, 14)
         .onAppear { focused = true }
@@ -91,9 +84,10 @@ struct ComposerView: View {
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(Theme.muted)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 10)
             .frame(height: 26)
-            .contentShape(Rectangle())
+            .modifier(GlassPill(radius: 13))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .popover(isPresented: $store.state.modelMenu, arrowEdge: .top) {
@@ -163,6 +157,39 @@ struct ComposerView: View {
         if store.state.running { return Color(hex: 0x1F1E1C, alpha: 18/255) }
         if store.state.canSend { return Theme.accent }
         return Color(hex: 0x1F1E1C, alpha: 15/255)
+    }
+}
+
+/// Liquid Glass surface (macOS 26+), with the previous white card as fallback.
+struct GlassSurface: ViewModifier {
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *), !SnapshotContext.isRendering {
+            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius))
+        } else {
+            content.background(
+                RoundedRectangle(cornerRadius: radius)
+                    .fill(Color.white)
+                    .overlay(RoundedRectangle(cornerRadius: radius).stroke(Color(hex: 0x17171A, alpha: 16/255), lineWidth: 1))
+                    .shadow(color: Color(red: 17/255, green: 17/255, blue: 26/255, opacity: 0.12), radius: 1, x: 0, y: 1)
+                    .shadow(color: Color(red: 17/255, green: 17/255, blue: 26/255, opacity: 0.14), radius: 6, x: 0, y: 3)
+                    .shadow(color: Color(red: 17/255, green: 17/255, blue: 26/255, opacity: 0.22), radius: 24, x: 0, y: 12)
+            )
+        }
+    }
+}
+
+/// Interactive Liquid Glass pill for the model selector chip.
+struct GlassPill: ViewModifier {
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *), !SnapshotContext.isRendering {
+            content.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: radius))
+        } else {
+            content.background(RoundedRectangle(cornerRadius: radius).fill(Color(hex: 0x17171A, alpha: 10/255)))
+        }
     }
 }
 

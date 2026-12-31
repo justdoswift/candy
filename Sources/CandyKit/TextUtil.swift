@@ -96,6 +96,13 @@ public enum TextUtil {
         return "检查 KIWI_BASE_URL 与 KIWI_API_KEY 后重试。"
     }
 
+    public static func abbreviatePath(_ path: String, home: String = NSHomeDirectory()) -> String {
+        guard !path.isEmpty else { return "" }
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
+        return path
+    }
+
     public static func projectsDir(env: [String: String] = ProcessInfo.processInfo.environment) -> String {
         if let h = env["CANDY_HOME"], !h.isEmpty { return h }
         if let h = env["HOME"], !h.isEmpty { return h + "/Library/Application Support/Candy" }

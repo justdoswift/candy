@@ -24,6 +24,7 @@ enum SnapshotRunner {
         ]
         s.activeProject = "/tmp/Candy"
         s.repo = "dark-willow"
+        s.cwd = "/Users/gepeng/Documents/coolweb/Candy"
         s.model = "openkodo/deepseek-v4.1-flash-1214"
         s.models = [ModelRow(id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000)]
         s.ctxTokens = 4450

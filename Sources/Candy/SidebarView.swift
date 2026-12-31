@@ -33,7 +33,10 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: 42)
+            Group {
+                if SnapshotContext.isRendering { Color.clear } else { WindowDragHandle() }
+            }
+            .frame(height: 42)
             if SnapshotContext.isRendering {
                 listContent
             } else {
