@@ -6,6 +6,7 @@ import CandyKit
 /// never spawns kiwi and never reads real user data.
 enum SnapshotContext {
     nonisolated(unsafe) static var isRendering = false
+    nonisolated(unsafe) static var debugTooltip: (text: String, rect: CGRect)?
 }
 
 enum SnapshotRunner {
@@ -69,6 +70,8 @@ enum SnapshotRunner {
             s.sideCollapsed = true
         case "info":
             s.infoOpen = true
+        case "tooltip":
+            SnapshotContext.debugTooltip = ("选择模型", CGRect(x: 30, y: 655, width: 120, height: 24))
         case "menu":
             s.modelMenu = true
         default:

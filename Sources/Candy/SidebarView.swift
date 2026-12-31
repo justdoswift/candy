@@ -67,7 +67,9 @@ struct ProjectRowView: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Button { store.toggleProject(project.path) } label: {
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) { store.toggleProject(project.path) }
+            } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(Theme.muted)
@@ -79,8 +81,10 @@ struct ProjectRowView: View {
             .fastTooltip(expanded ? "折叠项目" : "展开项目")
 
             Button {
-                store.selectProject(project.path)
-                if !expanded { store.toggleProject(project.path) }
+                withAnimation(.easeOut(duration: 0.18)) {
+                    store.selectProject(project.path)
+                    if !expanded { store.toggleProject(project.path) }
+                }
             } label: {
                 Text(project.name)
                     .font(.system(size: 11.5))
@@ -143,7 +147,9 @@ struct SessionRowView: View {
     var body: some View {
         HStack(spacing: 4) {
             Button {
-                if idle { store.restoreSession(row.id) } else { store.open(row.id) }
+                withAnimation(.easeOut(duration: 0.18)) {
+                    if idle { store.restoreSession(row.id) } else { store.open(row.id) }
+                }
             } label: {
                 HStack(spacing: 8) {
                     ZStack {
@@ -173,10 +179,16 @@ struct SessionRowView: View {
 
             if hover {
                 if idle {
-                    MiniButton(symbol: "archivebox", help: "归档") { store.archiveSession(row.id) }
+                    MiniButton(symbol: "archivebox", help: "归档") {
+                        withAnimation(.easeOut(duration: 0.18)) { store.archiveSession(row.id) }
+                    }
                 } else {
-                    MiniButton(symbol: "moon.zzz", help: "闲置") { store.putSessionIdle(row.id) }
-                    MiniButton(symbol: "archivebox", help: "归档") { store.archiveSession(row.id) }
+                    MiniButton(symbol: "moon.zzz", help: "闲置") {
+                        withAnimation(.easeOut(duration: 0.18)) { store.putSessionIdle(row.id) }
+                    }
+                    MiniButton(symbol: "archivebox", help: "归档") {
+                        withAnimation(.easeOut(duration: 0.18)) { store.archiveSession(row.id) }
+                    }
                 }
             }
         }
@@ -209,7 +221,7 @@ struct IdleFoldView: View {
     var body: some View {
         VStack(spacing: 6) {
             Button {
-                store.state.idleExpanded.toggle()
+                withAnimation(.easeOut(duration: 0.18)) { store.state.idleExpanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right")

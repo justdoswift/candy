@@ -11,8 +11,12 @@ struct ComposerView: View {
     var body: some View {
         VStack(spacing: 0) {
             if store.state.infoOpen {
-                InfoPopup(store: store)
-                    .padding(.bottom, 8)
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    InfoPopup(store: store)
+                }
+                .padding(.bottom, 8)
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
             }
             VStack(spacing: 8) {
                 input
@@ -24,6 +28,7 @@ struct ComposerView: View {
             .modifier(GlassSurface(radius: 20))
         }
         .padding(.bottom, 14)
+        .animation(.easeOut(duration: 0.18), value: store.state.infoOpen)
         .onAppear { focused = true }
     }
 
@@ -62,7 +67,12 @@ struct ComposerView: View {
     }
 
     private var infoButton: some View {
-        Button { store.state.infoOpen.toggle(); store.state.modelMenu = false } label: {
+        Button {
+            withAnimation(.easeOut(duration: 0.18)) {
+                store.state.infoOpen.toggle()
+                store.state.modelMenu = false
+            }
+        } label: {
             Image(systemName: "info.circle")
                 .font(.system(size: 13, weight: .regular))
                 .foregroundStyle(store.state.infoOpen ? Theme.ink : Theme.muted)
@@ -93,6 +103,7 @@ struct ComposerView: View {
             .frame(height: 24)
             .modifier(GlassPill(radius: 12))
             .contentShape(Capsule())
+            .animation(.easeOut(duration: 0.15), value: hoverModel)
         }
         .buttonStyle(.plain)
         .onHover { hoverModel = $0 }
@@ -184,6 +195,8 @@ struct ComposerView: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.18), value: store.state.running)
+        .animation(.easeOut(duration: 0.18), value: store.state.canSend)
         .fastTooltip(store.state.running ? "停止" : "发送")
     }
 }
@@ -249,25 +262,22 @@ struct InfoPopup: View {
     @ObservedObject var store: AppStore
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 7) {
-                Text("Candy")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Theme.ink)
-                Rectangle().fill(Theme.hair).frame(height: 1)
-                row("版本", CandyVersion.version)
-                row("Agent", store.binaryLabel)
-            }
-            .padding(12)
-            .frame(width: 196)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(hex: 0xFAF9F6, alpha: 0.96))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.9), lineWidth: 1))
-                    .shadow(color: Color(red: 60/255, green: 56/255, blue: 48/255, opacity: 0.18), radius: 12, x: 0, y: 8)
-            )
-            Spacer()
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Candy")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Theme.ink)
+            Rectangle().fill(Theme.hair).frame(height: 1)
+            row("版本", CandyVersion.version)
+            row("Agent", store.binaryLabel)
         }
+        .padding(12)
+        .frame(width: 196)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color(hex: 0xFAF9F6, alpha: 0.96))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.9), lineWidth: 1))
+                .shadow(color: Color(red: 60/255, green: 56/255, blue: 48/255, opacity: 0.18), radius: 12, x: 0, y: 8)
+        )
     }
 
     private func row(_ label: String, _ value: String) -> some View {

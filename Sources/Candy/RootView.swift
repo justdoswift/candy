@@ -28,8 +28,11 @@ struct RootView: View {
 
             if store.state.settingsOpen {
                 SettingsOverlay(store: store)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
         }
+        .coordinateSpace(name: "root")
+        .animation(.easeOut(duration: 0.18), value: store.state.settingsOpen)
         .ignoresSafeArea(.container, edges: .all)
         .background(WindowConfigurator())
         .environmentObject(tooltip)

@@ -34,8 +34,8 @@ struct FastTooltipModifier: ViewModifier {
         content
             .background(GeometryReader { geo in
                 Color.clear
-                    .onAppear { frame = geo.frame(in: .global) }
-                    .onChange(of: geo.frame(in: .global)) { _, newValue in frame = newValue }
+                    .onAppear { frame = geo.frame(in: .named("root")) }
+                    .onChange(of: geo.frame(in: .named("root"))) { _, newValue in frame = newValue }
             })
             .onHover { inside in
                 tooltip.hover(text, rect: frame, inside: inside)
@@ -55,10 +55,13 @@ struct TooltipOverlay: View {
 
     var body: some View {
         GeometryReader { geo in
-            if let text = tooltip.text {
-                let r = tooltip.rect
-                let below = r.maxY + 22
-                let y = below > geo.size.height - 16 ? r.minY - 18 : below
+            let debug = SnapshotContext.debugTooltip
+            if let text = debug?.text ?? tooltip.text {
+                let r = debug?.rect ?? tooltip.rect
+                let bubbleHeight: CGFloat = 22
+                let gap: CGFloat = 10
+                let fitsBelow = r.maxY + gap + bubbleHeight <= geo.size.height - 6
+                let y = fitsBelow ? r.maxY + gap + bubbleHeight / 2 : r.minY - gap - bubbleHeight / 2
                 let x = min(max(r.midX, 60), geo.size.width - 60)
                 Text(text)
                     .font(.system(size: 11))
@@ -68,6 +71,7 @@ struct TooltipOverlay: View {
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x17171A, alpha: 0.92)))
                     .fixedSize()
                     .position(x: x, y: y)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
                     .allowsHitTesting(false)
             }
         }
