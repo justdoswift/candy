@@ -488,10 +488,27 @@ public final class AppStore: ObservableObject {
         ProjectStore.save(state.projects, file: TextUtil.projectsFile(env: env))
     }
 
-    /// Short-lived kiwi process for a control-plane request (list / new /
-    /// workspace / models). Spawning costs a few milliseconds and the process is
-    /// gone right after, so no idle control process shows up in the resource panel.
+    /// An existing session process that is not currently running a turn, so a
+    /// control-plane request can ride on it instead of spawning an extra kiwi
+    /// (keeping the kiwi process count equal to the number of open sessions).
+    private func idleSessionClient() -> KiwiClient? {
+        for (sid, c) in sessionClients {
+            let rt = state.runtimes[sid]
+            if (rt?.running ?? false) { continue }
+            if let p = rt?.pending, p != .none { continue }
+            return c
+        }
+        return nil
+    }
+
+    /// Control-plane request (list / new / workspace / models). Reuses an idle
+    /// session process when one exists; only spawns a short-lived kiwi when
+    /// every session process is busy or none exists yet (startup).
     private func controlCall(_ request: String, workdir: String = "") async -> String {
+        if workdir.isEmpty, let c = idleSessionClient() {
+            let lines = await c.sendStreaming(request) { _ in }
+            return lines.last ?? ""
+        }
         let c = KiwiClient(binary: client.binary, env: client.env, versionLabel: client.versionLabel)
         c.cwd = workdir.isEmpty ? client.cwd : workdir
         let lines = await c.sendStreaming(request) { _ in }
@@ -499,10 +516,17 @@ public final class AppStore: ObservableObject {
         return lines.last ?? ""
     }
 
-    /// Control-plane requests (list / new) run on a short-lived process.
+    /// Control-plane requests (list / new) ride on an idle session process when
+    /// possible, else a short-lived one.
     private func run(_ request: String) async {
-        let c = KiwiClient(binary: client.binary, env: client.env, versionLabel: client.versionLabel)
-        c.cwd = client.cwd
+        let reused = idleSessionClient()
+        let c: KiwiClient
+        if let reused {
+            c = reused
+        } else {
+            c = KiwiClient(binary: client.binary, env: client.env, versionLabel: client.versionLabel)
+            c.cwd = client.cwd
+        }
         let buffer = LineBuffer()
         let flusher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -517,7 +541,7 @@ public final class AppStore: ObservableObject {
         }
         flusher.cancel()
         for raw in buffer.drain() { handleLine(raw) }
-        c.shutdown()
+        if reused == nil { c.shutdown() }
     }
 
     /// A session run on its own kiwi process, so runs in different sessions
