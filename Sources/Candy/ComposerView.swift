@@ -45,15 +45,10 @@ struct ComposerView: View {
 
     private var toolbar: some View {
         HStack(spacing: 10) {
-            if store.state.running {
-                Circle()
-                    .fill(Theme.run)
-                    .frame(width: 6, height: 6)
-            }
-            infoButton
             modelChip
-            stats
             Spacer()
+            infoButton
+            stats
             sendButton
         }
     }

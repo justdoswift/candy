@@ -26,7 +26,7 @@ struct SidebarView: View {
             }
         }
         .padding(.horizontal, 2)
-        .padding(.top, 2)
+        .padding(.top, 0)
         .padding(.bottom, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -36,22 +36,20 @@ struct SidebarView: View {
             Group {
                 if SnapshotContext.isRendering { Color.clear } else { WindowDragHandle() }
             }
-            .frame(height: 42)
+            .frame(height: 36)
             if SnapshotContext.isRendering {
                 listContent
             } else {
                 ScrollView { listContent }
             }
             HStack(spacing: 6) {
-                Spacer()
                 IconButton(symbol: "gearshape", help: "设置") { store.openSettings(.models) }
-                if store.state.running {
-                    IconButton(symbol: "square", help: "停止") { store.stop() }
-                }
+                Spacer()
             }
+            .padding(.leading, 10)
             .padding(.trailing, 10)
-            .padding(.top, 4)
-            .padding(.bottom, 12)
+            .padding(.top, 2)
+            .padding(.bottom, 6)
         }
         .background(Theme.bg)
     }
