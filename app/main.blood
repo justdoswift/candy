@@ -1302,28 +1302,81 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         ).with_key("transcript-box")
     }
     let field_style = zrowui_ui.Style.new()
-        .flex_grow(1.0f32).min_height(22.0f32)
+        .flex_grow(1.0f32).min_height(26.0f32)
+        .padding_xy(2.0f32, 2.0f32).border_radius(10.0f32)
         .background_color(zrowui_ui.transparent())
-        .color(c_ink()).font_size(14.0f32)
-    let field = zrowui_ui.text_field<Msg>("composer", s.input.clone(), "\u{2003}问 kiwi 关于这个代码库…", field_style)
+        .color(c_ink()).font_size(15.0f32)
+    let field = zrowui_ui.text_field<Msg>("composer", s.input.clone(), "问 kiwi 关于这个代码库…", field_style)
         .on_change(.Input)
         .on_submit(.Send)
         .placeholder_color(c_placeholder())
         .autofocus()
     let model_label = if s.model.len() > 0u64 { short_model(s.model.clone()) } else { "选择模型".clone() }
-    let foot_font = if narrow { 11.0f32 } else { 11.5f32 }
+    let foot_font = if narrow { 11.5f32 } else { 12.5f32 }
     let model_chip = zrowui_ui.box_view<Msg>(
-        zrowui_ui.Style.new().flex_row().align_items(.Center).padding_xy(4.0f32, 2.0f32).border_radius(8.0f32)
+        zrowui_ui.Style.new().flex_row().align_items(.Center).height(26.0f32).padding_xy(8.0f32, 0.0f32).border_radius(8.0f32).gap(5.0f32)
             .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
-            .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(112u8, 104u8, 88u8, 24u8)))
+            .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 18u8)))
             .pressed(zrowui_ui.StateOverride.empty().alpha(0.8f32)),
-        [zrowui_ui.text<Msg>(model_label, zrowui_ui.Style.new().font_size(foot_font).color(c_ink2()).no_wrap())],
+        [
+            zrowui_ui.text<Msg>(model_label, zrowui_ui.Style.new().font_size(foot_font).color(c_muted()).no_wrap()),
+            zrowui_ui.text<Msg>("▾", zrowui_ui.Style.new().font_size(10.0f32).color(c_muted()).no_wrap()),
+        ],
     ).with_test_id("model-select").on_click(.ToggleModel)
         .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
-    // Sweet-style framed composer: phase and model on the top edge, input in the middle,
-    // info icon and context/speed readout on the bottom edge.
-    let run_dot: zrowui_ui.View<Msg> = if s.running {
+    let info_btn = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).size(24.0f32, 24.0f32).flex_shrink(0.0f32).border_radius(6.0f32)
+            .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
+            .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 18u8))),
+        [zrowui_ui.text<Msg>("ⓘ", zrowui_ui.Style.new().font_size(13.5f32).color(c_muted()).no_wrap())],
+    ).with_key("composer-info")
+    // Context ring gauge (track circle; fills with the accent once a turn has reported usage).
+    let gauge_color = if s.ctx_window > 0u64 && s.ctx_tokens * 100u64 >= s.ctx_window * 70u64 { c_warn() } else if s.ctx_tokens > 0u64 { c_accent() } else { zrowui_ui.rgba(23u8, 23u8, 26u8, 36u8) }
+    let gauge = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().size(15.0f32, 15.0f32).flex_shrink(0.0f32).border_radius(7.5f32).border(2.0f32, gauge_color),
+        [],
+    ).with_key("ctx-gauge")
+    let speed_ink = if s.speed_tps > 0u64 { c_accent() } else { c_muted() }
+    let speed_badge = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).height(24.0f32).padding_xy(2.0f32, 0.0f32).border_radius(6.0f32),
+        [zrowui_ui.text<Msg>("◔", zrowui_ui.Style.new().font_size(14.0f32).color(speed_ink).no_wrap())],
+    ).with_key("speed-badge")
+    let stats = zrowui_ui.row<Msg>(
+        zrowui_ui.Style.new().flex_row().align_items(.Center).gap(4.0f32),
+        [gauge, speed_badge],
+    ).with_key("composer-stats").with_test_id("stats")
+    let sending_ready = s.input.len() > 0u64
+    let send_btn: zrowui_ui.View<Msg> = if s.running {
         zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).size(32.0f32, 32.0f32).flex_shrink(0.0f32).border_radius(16.0f32)
+                .background_color(zrowui_ui.rgba(31u8, 30u8, 28u8, 18u8))
+                .border(1.0f32, c_hair())
+                .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(31u8, 30u8, 28u8, 34u8)))
+                .pressed(zrowui_ui.StateOverride.empty().alpha(0.85f32)),
+            [zrowui_ui.text<Msg>("■", zrowui_ui.Style.new().font_size(12.0f32).color(c_ink()).no_wrap())],
+        ).with_key("send-circle").with_test_id("stop").on_click(.Stop)
+            .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
+    } else if sending_ready {
+        zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).size(32.0f32, 32.0f32).flex_shrink(0.0f32).border_radius(16.0f32)
+                .background_color(c_accent())
+                .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.hex(0x8C7B61u32)))
+                .pressed(zrowui_ui.StateOverride.empty().alpha(0.85f32)),
+            [zrowui_ui.text<Msg>("↑", zrowui_ui.Style.new().font_size(16.0f32).color(zrowui_ui.hex(0xFFFFFFu32)).no_wrap())],
+        ).with_key("send-circle").with_test_id("send").on_click(.Send)
+            .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
+    } else {
+        zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).size(32.0f32, 32.0f32).flex_shrink(0.0f32).border_radius(16.0f32)
+                .background_color(zrowui_ui.rgba(31u8, 30u8, 28u8, 15u8))
+                .border(1.0f32, zrowui_ui.transparent()),
+            [zrowui_ui.text<Msg>("↑", zrowui_ui.Style.new().font_size(16.0f32).color(zrowui_ui.rgba(95u8, 95u8, 102u8, 150u8)).no_wrap())],
+        ).with_key("send-circle").with_test_id("send").on_click(.Send)
+            .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
+    }
+    let toolbar_kids: Vec<zrowui_ui.View<Msg>> = []
+    if s.running {
+        toolbar_kids.push(zrowui_ui.box_view<Msg>(
             zrowui_ui.Style.new().size(6.0f32, 6.0f32).border_radius(3.0f32).background_color(c_run()).flex_shrink(0.0f32),
             [],
         ).with_key("run-dot").with_keyframes(
@@ -1331,61 +1384,27 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
                 .stop(zrowui_ui.KeyframeStop.at(0.0f32).opacity(0.48f32))
                 .stop(zrowui_ui.KeyframeStop.at(0.5f32).opacity(1.0f32))
                 .stop(zrowui_ui.KeyframeStop.at(1.0f32).opacity(0.48f32)),
-        )
-    } else {
-        zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(0.0f32, 0.0f32), []).with_key("run-dot-off")
+        ))
     }
-    let composer_top = zrowui_ui.row<Msg>(
-        zrowui_ui.Style.new().flex_row().align_items(.Center).gap(6.0f32),
-        [
-            run_dot,
-            zrowui_ui.text<Msg>(status_label(s.status.clone()), zrowui_ui.Style.new().font_size(foot_font).color(c_muted()).no_wrap()),
-            zrowui_ui.spacer<Msg>(1.0f32),
-            model_chip,
-        ],
-    ).with_key("composer-top")
-    let composer_kids: Vec<zrowui_ui.View<Msg>> = []
-    composer_kids.push(zrowui_ui.text<Msg>("❯", zrowui_ui.Style.new().font_size(14.0f32).color(c_accent())))
-    composer_kids.push(field)
-    if s.running {
-        composer_kids.push(zrowui_ui.box_view<Msg>(
-            glass_look(9.0f32, zrowui_ui.rgba(242u8, 222u8, 212u8, 225u8), zrowui_ui.rgba(255u8, 255u8, 255u8, 150u8))
-                .flex_row().align_items(.Center).flex_shrink(0.0f32)
-                .padding_xy(10.0f32, 4.0f32),
-            [zrowui_ui.text<Msg>("■ 停止", zrowui_ui.Style.new().font_size(11.5f32).color(zrowui_ui.hex(0x7E4335u32)))],
-        ).with_key("stop-chip").with_test_id("stop").on_click(.Stop)
-            .with_transition(m_out(180u16))
-            .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.96f32))
-            .with_exit(zrowui_engine.ExitMotion.fade(m_exit(110u16)).to_scale(0.97f32)))
-    }
-    let input_row = zrowui_ui.row<Msg>(
-        zrowui_ui.Style.new().flex_row().gap(8.0f32).align_items(.Center),
-        move composer_kids,
-    ).with_key("composer-input")
-    let ctx_text = if s.ctx_window > 0u64 {
-        "上下文 ${fmt_k(s.ctx_tokens)}/${fmt_k(s.ctx_window)}".clone()
-    } else if s.ctx_tokens > 0u64 {
-        "上下文 ${fmt_k(s.ctx_tokens)}".clone()
-    } else {
-        "上下文 —".clone()
-    }
-    let speed_text = if s.speed_tps > 0u64 { "${std.text.show(s.speed_tps / 10u64)}.${std.text.show(s.speed_tps % 10u64)} 词元/秒".clone() } else { "— 词元/秒".clone() }
-    let stats_text = "${ctx_text} · ${speed_text}".clone()
-    let composer_bottom = zrowui_ui.row<Msg>(
-        zrowui_ui.Style.new().flex_row().align_items(.Center).gap(6.0f32),
-        [
-            zrowui_ui.text<Msg>("ⓘ", zrowui_ui.Style.new().font_size(foot_font).color(c_muted()).no_wrap()),
-            zrowui_ui.spacer<Msg>(1.0f32),
-            zrowui_ui.text<Msg>(stats_text, zrowui_ui.Style.new().font_size(foot_font).color(c_muted()).no_wrap()).with_test_id("stats"),
-        ],
-    ).with_key("composer-bottom")
+    toolbar_kids.push(info_btn)
+    toolbar_kids.push(model_chip)
+    toolbar_kids.push(stats)
+    toolbar_kids.push(zrowui_ui.spacer<Msg>(1.0f32))
+    toolbar_kids.push(send_btn)
+    let composer_toolbar = zrowui_ui.row<Msg>(
+        zrowui_ui.Style.new().flex_row().align_items(.Center).gap(10.0f32),
+        move toolbar_kids,
+    ).with_key("composer-toolbar")
     let composer_box = zrowui_ui.col<Msg>(
-        zrowui_ui.Style.new().flex_col().gap(6.0f32)
-            .padding_left(14.0f32).padding_right(14.0f32).padding_top(8.0f32).padding_bottom(8.0f32)
-            .border_radius(12.0f32)
-            .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 138u8))
-            .border(1.0f32, c_hair()),
-        [composer_top, input_row, composer_bottom],
+        zrowui_ui.Style.new().flex_col().gap(4.0f32)
+            .padding_top(14.0f32).padding_right(18.0f32).padding_bottom(12.0f32).padding_left(18.0f32)
+            .border_radius(22.0f32)
+            .background_color(zrowui_ui.hex(0xFFFFFFu32))
+            .border(1.0f32, zrowui_ui.rgba(23u8, 23u8, 26u8, 16u8))
+            .shadow(0.0f32, 1.0f32, 1.0f32, 0.0f32, zrowui_ui.rgba(17u8, 17u8, 26u8, 12u8))
+            .shadow(0.0f32, 3.0f32, 6.0f32, -2.0f32, zrowui_ui.rgba(17u8, 17u8, 26u8, 14u8))
+            .shadow(0.0f32, 12.0f32, 24.0f32, -8.0f32, zrowui_ui.rgba(17u8, 17u8, 26u8, 22u8)),
+        [field, composer_toolbar],
     ).with_key("composer-box")
     let lower_kids: Vec<zrowui_ui.View<Msg>> = []
     if s.model_menu && s.models.len() > 0u64 {
