@@ -52,6 +52,13 @@ enum SnapshotRunner {
             s.running = true
             s.status = .running
             s.input = "继续"
+        case "streaming":
+            s.running = true
+            s.status = .running
+            s.lines = [
+                Line(kind: .user, marker: "❯", text: "介绍一下这个项目"),
+                Line(kind: .assistant, marker: " ", text: "好的，Candy 是一个基于 SwiftUI 的桌面客户端，\n\n- 核心逻辑在 **CandyKit**\n- 界面在 Candy target\n- 通过 kiwi serve 通信"),
+            ]
         case "thinking":
             s.running = true
             s.status = .running

@@ -317,12 +317,63 @@ enum CodeSyntax {
 /// drag selection flows across paragraphs, lists and code blocks.
 struct MarkdownTextView: View {
     let text: String
+    /// True while the assistant is still streaming this message: new text is
+    /// revealed progressively instead of popping in as whole chunks.
+    var streaming: Bool = false
+    @State private var revealed: Int = Int.max
+    @State private var revealTask: Task<Void, Never>?
 
     var body: some View {
-        Text(MarkdownRenderer.render(text))
-            .lineSpacing(7)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        let full = MarkdownRenderer.render(text)
+        let total = full.characters.count
+        let visibleCount = (streaming && !SnapshotContext.isRendering) ? min(max(0, revealed), total) : total
+        Group {
+            if visibleCount >= total {
+                Text(full)
+            } else {
+                let cut = full.characters.index(full.startIndex, offsetBy: visibleCount)
+                Text(AttributedString(full[..<cut]))
+            }
+        }
+        .lineSpacing(7)
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear {
+            if streaming {
+                revealed = 0
+                startReveal(to: total)
+            } else {
+                revealed = Int.max
+            }
+        }
+        .onChange(of: streaming) { _, isStreaming in
+            revealTask?.cancel()
+            if !isStreaming { revealed = Int.max }
+        }
+        .onChange(of: text) { _, newText in
+            guard streaming else { return }
+            let target = MarkdownRenderer.render(newText).characters.count
+            if revealed == Int.max || revealed > target { revealed = 0 }
+            startReveal(to: target)
+        }
+        .onDisappear { revealTask?.cancel() }
+    }
+
+    /// Eases the visible character count toward the target over a few frames,
+    /// so each delta fades in rather than jumping.
+    private func startReveal(to target: Int) {
+        revealTask?.cancel()
+        revealTask = Task { @MainActor in
+            var guardCount = 0
+            while !Task.isCancelled && revealed < target && guardCount < 600 {
+                guardCount += 1
+                let remaining = target - revealed
+                let step = max(1, remaining / 3)
+                revealed = min(target, revealed + step)
+                try? await Task.sleep(nanoseconds: 16_000_000)
+            }
+            if !Task.isCancelled { revealed = target }
+        }
     }
 }

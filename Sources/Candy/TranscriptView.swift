@@ -10,7 +10,8 @@ struct TranscriptView: View {
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(store.state.lines.enumerated()), id: \.element.id) { idx, ln in
-                    LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, thinking: store.state.running && idx == store.state.lines.count - 1 && ln.kind == .assistant && ln.text.isEmpty)
+                    let lastAssistant = store.state.lines.lastIndex(where: { $0.kind == .assistant })
+                    LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, thinking: store.state.running && idx == store.state.lines.count - 1 && ln.kind == .assistant && ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant)
                         .id(ln.id)
                 }
             }
@@ -50,6 +51,7 @@ struct LineRowView: View {
     let idx: Int
     let fresh: Bool
     var thinking: Bool = false
+    var streaming: Bool = false
     @State private var highlight: Bool = true
 
     private var padTop: CGFloat {
@@ -160,7 +162,7 @@ struct LineRowView: View {
             if thinking {
                 ThinkingIndicator()
             } else {
-                MarkdownTextView(text: line.text)
+                MarkdownTextView(text: line.text, streaming: streaming)
             }
         } else if line.kind == .tool || line.kind == .toolActive || line.kind == .nested {
             let (main, dur) = TextUtil.splitDuration(line.text)

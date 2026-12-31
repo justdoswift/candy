@@ -6,6 +6,7 @@ import CandyKit
 final class TooltipModel: ObservableObject {
     @Published var text: String?
     @Published var rect: CGRect = .zero
+    @Published var token: Int = 0
     private var work: DispatchWorkItem?
 
     func hover(_ text: String, rect: CGRect, inside: Bool) {
@@ -14,15 +15,16 @@ final class TooltipModel: ObservableObject {
         if inside {
             let item = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                withAnimation(.easeOut(duration: 0.1)) {
-                    self.text = text
-                    self.rect = rect
-                }
+                // A fresh identity per show: the bubble fades in at its own
+                // final position instead of sliding from the previous one.
+                self.text = text
+                self.rect = rect
+                self.token &+= 1
             }
             work = item
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
         } else if self.text == text {
-            withAnimation(.easeOut(duration: 0.08)) { self.text = nil }
+            withAnimation(.easeOut(duration: 0.10)) { self.text = nil }
         }
     }
 }
@@ -72,11 +74,14 @@ struct TooltipOverlay: View {
                     .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x17171A, alpha: 0.92)))
                     .fixedSize()
+                    .scaleEffect(1)
                     .position(x: placed.center.x - origin.x, y: placed.center.y - origin.y)
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    .id(debug == nil ? "tt-\(tooltip.token)" : "tt-debug")
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .center)))
                     .allowsHitTesting(false)
             }
         }
+        .animation(.easeOut(duration: 0.12), value: tooltip.token)
         .allowsHitTesting(false)
     }
 
