@@ -216,6 +216,36 @@ test "info popup shows version and agent" {
         assert b.box_of_test_id("info-agent") is .Some
     }
 }
+
+test "settings button opens the settings window" {
+    provide { zrowui_ui.Headless, std.sys.Host } {
+        let s = empty_state()
+        s.model = "openkodo/deepseek-v4.1-flash-1214"
+        s.models.push(ModelRow { id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000u64 })
+        let a = zrowui_ui.AppSession.new<Msg>(app_config("Candy s1", 1080u32, 720u32))?
+        defer a.close()
+        a.mount(view_main(s))
+        let _ = a.step_frame()?
+        assert a.box_of_test_id("settings-window") is .None
+        let msgs = a.click_test_id("settings")
+        let got = false
+        for i in 0u64..msgs.len() {
+            match msgs[i] { .ToggleSettings => got = true, _ => () }
+        }
+        assert got
+        let s2 = empty_state()
+        s2.settings_open = true
+        s2.model = "openkodo/deepseek-v4.1-flash-1214"
+        s2.models.push(ModelRow { id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000u64 })
+        let b = zrowui_ui.AppSession.new<Msg>(app_config("Candy s2", 1080u32, 720u32))?
+        defer b.close()
+        b.mount(view_main(s2))
+        let _ = b.step_frame()?
+        assert b.box_of_test_id("settings-window") is .Some
+        assert b.box_of_test_id("settings-model-0") is .Some
+        assert b.box_of_test_id("settings-close") is .Some
+    }
+}
 test "project helpers trim and base paths" {
     assert trim_slash("/tmp/kiwi/") == "/tmp/kiwi"
     assert trim_slash("/") == "/"

@@ -160,6 +160,21 @@ test "render project row hover shot" {
     }
 }
 
+
+test "render settings window shot" {
+    provide { zrowui_ui.Headless, std.sys.Host } {
+        let dir = "/tmp/candy-polish-shots"
+        let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
+        let ss = sample_state()
+        ss.settings_open = true
+        let sw = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
+        defer sw.close()
+        sw.mount(view_main(ss))
+        let _ = sw.step_frame()?
+        sw.save_png("${dir}/15-settings.png")?
+        assert sw.box_of_test_id("settings-window") is .Some
+    }
+}
 test "render info popup shot" {
     provide { zrowui_ui.Headless, std.sys.Host } {
         let dir = "/tmp/candy-polish-shots"
