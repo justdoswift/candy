@@ -16,7 +16,8 @@ let package = Package(
         .executableTarget(
             name: "Candy",
             dependencies: ["CandyKit"],
-            path: "Sources/Candy"
+            path: "Sources/Candy",
+            resources: [.process("Resources")]
         ),
         .testTarget(
             name: "CandyKitTests",

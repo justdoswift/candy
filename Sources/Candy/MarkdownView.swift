@@ -1,114 +1,187 @@
 import SwiftUI
+import AppKit
+import CoreText
 import CandyKit
 
-/// Renders assistant markdown: block structure via MarkdownParser and inline
-/// markdown via AttributedString (bold/italic/links/inline code).
+enum FontRegistrar {
+    static let jetBrainsMono = "JetBrains Mono Nerd Font Mono"
+    static let jetBrainsFamily = "JetBrains Mono Nerd Font Mono"
+    static let chineseFamily = "TsangerJinKai02"
+
+    nonisolated(unsafe) private static var registered = false
+
+    static func registerBundledFonts() {
+        guard !registered else { return }
+        registered = true
+        if let url = Bundle.module.url(forResource: "JetBrainsMonoNerdFontMono-Regular", withExtension: "ttf") {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
+
+    static var hasChineseFont: Bool {
+        NSFont(name: chineseFamily, size: 15) != nil
+    }
+
+    static var hasMonoFont: Bool {
+        NSFont(name: jetBrainsFamily, size: 15) != nil
+    }
+}
+
+/// Gexi's reading typeface: JetBrains Mono for Latin, TsangerJinKai02 for
+/// Chinese (PingFang SC when the licensed font is missing).
+enum ReadingFont {
+    static func latin(size: CGFloat, weight: Font.Weight = .regular, italic: Bool = false, mono: Bool = false) -> Font {
+        var font: Font
+        if !mono, FontRegistrar.hasMonoFont {
+            font = .custom(FontRegistrar.jetBrainsFamily, size: size)
+        } else {
+            font = .system(size: size, design: .monospaced)
+        }
+        if weight != .regular { font = font.weight(weight) }
+        if italic { font = font.italic() }
+        return font
+    }
+
+    static func chinese(size: CGFloat, weight: Font.Weight = .regular, italic: Bool = false) -> Font {
+        var font: Font
+        if FontRegistrar.hasChineseFont {
+            font = .custom(FontRegistrar.chineseFamily, size: size)
+        } else {
+            font = .system(size: size)
+        }
+        if weight != .regular { font = font.weight(weight) }
+        if italic { font = font.italic() }
+        return font
+    }
+}
+
+enum MarkdownRenderer {
+    private static let ink = Theme.ink
+    private static let ink2 = Theme.ink2
+    private static let muted = Theme.muted
+    private static let accent = Theme.accent
+
+    private static func isCJK(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x2E80...0x2FDF, 0x3000...0x303F, 0x3040...0x30FF, 0x3400...0x4DBF,
+             0x4E00...0x9FFF, 0xF900...0xFAFF, 0xFF00...0xFFEF, 0x20000...0x2FA1F:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Rebuilds an inline AttributedString with the reading typeface applied
+    /// per script run, preserving bold/italic/links/inline code.
+    static func inline(_ source: String, size: CGFloat, weight: Font.Weight = .regular, color: Color) -> AttributedString {
+        let parsed = (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(source)
+        var out = AttributedString()
+        for run in parsed.runs {
+            let text = String(parsed[run.range].characters)
+            guard !text.isEmpty else { continue }
+            let intent = run.inlinePresentationIntent
+            let isCode = intent?.contains(.code) ?? false
+            let isBold = intent?.contains(.stronglyEmphasized) ?? false
+            let isItalic = intent?.contains(.emphasized) ?? false
+            let link = run.link
+            let effWeight: Font.Weight = isBold ? .semibold : weight
+            // Split by script so Latin keeps JetBrains Mono and Chinese gets Tsanger.
+            var current = ""
+            var currentCJK: Bool? = nil
+            func flush() {
+                guard !current.isEmpty else { return }
+                var piece = AttributedString(current)
+                if isCode {
+                    piece.font = .system(size: max(11, size - 1.5), design: .monospaced)
+                    piece.backgroundColor = Color(hex: 0x17171A, alpha: 14/255)
+                    piece.foregroundColor = ink
+                } else if currentCJK == true {
+                    piece.font = ReadingFont.chinese(size: size, weight: effWeight, italic: isItalic)
+                    piece.foregroundColor = link != nil ? accent : color
+                } else {
+                    piece.font = ReadingFont.latin(size: size, weight: effWeight, italic: isItalic)
+                    piece.foregroundColor = link != nil ? accent : color
+                }
+                if let link { piece.link = link }
+                out.append(piece)
+                current = ""
+            }
+            for ch in text {
+                let cjk = ch.unicodeScalars.contains(where: isCJK)
+                if let cur = currentCJK, cur != cjk {
+                    flush()
+                }
+                currentCJK = cjk
+                current.append(ch)
+            }
+            flush()
+        }
+        return out
+    }
+
+    static func render(_ source: String) -> AttributedString {
+        let blocks = MarkdownParser.parse(source)
+        var out = AttributedString()
+        func appendText(_ s: String, font: Font, color: Color) {
+            var piece = AttributedString(s)
+            piece.font = font
+            piece.foregroundColor = color
+            out.append(piece)
+        }
+        for (idx, block) in blocks.enumerated() {
+            switch block {
+            case .heading(let level, let t):
+                let size: CGFloat = level == 1 ? 21 : (level == 2 ? 19 : (level == 3 ? 17 : 15))
+                out.append(inline(t, size: size, weight: .semibold, color: ink))
+                appendText("\n\n", font: ReadingFont.latin(size: 15), color: ink)
+            case .paragraph(let t):
+                out.append(inline(t, size: 15, weight: .regular, color: ink))
+                appendText(idx == blocks.count - 1 ? "" : "\n\n", font: ReadingFont.latin(size: 15), color: ink)
+            case .bullet(let indent, let t):
+                let pad = String(repeating: "  ", count: max(0, indent / 2))
+                appendText(pad + "• ", font: ReadingFont.latin(size: 15), color: muted)
+                out.append(inline(t, size: 15, weight: .regular, color: ink))
+                appendText("\n", font: ReadingFont.latin(size: 15), color: ink)
+            case .numbered(let indent, let number, let t):
+                let pad = String(repeating: "  ", count: max(0, indent / 2))
+                appendText(pad + number + ". ", font: ReadingFont.latin(size: 15), color: muted)
+                out.append(inline(t, size: 15, weight: .regular, color: ink))
+                appendText("\n", font: ReadingFont.latin(size: 15), color: ink)
+            case .quote(let t):
+                appendText("│ ", font: ReadingFont.latin(size: 15), color: muted)
+                out.append(inline(t, size: 15, weight: .regular, color: ink2))
+                appendText("\n\n", font: ReadingFont.latin(size: 15), color: ink)
+            case .code(let language, let code):
+                if !language.isEmpty {
+                    appendText(language + "\n", font: ReadingFont.latin(size: 11), color: muted)
+                }
+                let lines = code.components(separatedBy: "\n")
+                for (i, line) in lines.enumerated() {
+                    var piece = AttributedString(line)
+                    piece.font = ReadingFont.latin(size: 13.5, mono: true)
+                    piece.foregroundColor = ink2
+                    piece.backgroundColor = Color(hex: 0x17171A, alpha: 10/255)
+                    out.append(piece)
+                    appendText(i == lines.count - 1 ? "\n\n" : "\n", font: ReadingFont.latin(size: 13.5, mono: true), color: ink2)
+                }
+            case .rule:
+                appendText("────────────────\n\n", font: ReadingFont.latin(size: 13), color: muted)
+            }
+        }
+        return out
+    }
+}
+
+/// Renders one assistant message as a single selectable AttributedString so a
+/// drag selection flows across paragraphs, lists and code blocks.
 struct MarkdownTextView: View {
     let text: String
 
     var body: some View {
-        let blocks = MarkdownParser.parse(text)
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                blockView(block)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .textSelection(.enabled)
-    }
-
-    private func headingSize(_ level: Int) -> CGFloat {
-        switch level {
-        case 1: return 20
-        case 2: return 17
-        case 3: return 15
-        default: return 14
-        }
-    }
-
-    @ViewBuilder private func blockView(_ block: MarkdownBlock) -> some View {
-        switch block {
-        case .heading(let level, let t):
-            Text(inline(t))
-                .font(.system(size: headingSize(level), weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-        case .paragraph(let t):
-            Text(inline(t))
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.ink)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-        case .bullet(let indent, let t):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("•")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.muted)
-                Text(inline(t))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.ink)
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.leading, CGFloat(indent) * 6)
-        case .numbered(let indent, let number, let t):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("\(number).")
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundStyle(Theme.muted)
-                Text(inline(t))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.ink)
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.leading, CGFloat(indent) * 6)
-        case .quote(let t):
-            HStack(alignment: .top, spacing: 8) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(Theme.hair)
-                    .frame(width: 3)
-                Text(inline(t))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.ink2)
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        case .code(let language, let code):
-            VStack(alignment: .leading, spacing: 4) {
-                if !language.isEmpty {
-                    Text(language)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.muted)
-                }
-                Text(code)
-                    .font(.system(size: 12.5, design: .monospaced))
-                    .foregroundStyle(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(10)
+        Text(MarkdownRenderer.render(text))
+            .lineSpacing(7)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x17171A, alpha: 8/255)))
-        case .rule:
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
-    }
-
-    private func inline(_ s: String) -> AttributedString {
-        var attr = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
-        var codeRanges: [Range<AttributedString.Index>] = []
-        var linkRanges: [Range<AttributedString.Index>] = []
-        for run in attr.runs {
-            if let intent = run.inlinePresentationIntent, intent.contains(.code) { codeRanges.append(run.range) }
-            if run.link != nil { linkRanges.append(run.range) }
-        }
-        for r in codeRanges {
-            attr[r].font = .system(size: 13, design: .monospaced)
-            attr[r].backgroundColor = Color(hex: 0x17171A, alpha: 14/255)
-        }
-        for r in linkRanges {
-            attr[r].foregroundColor = Theme.accent
-        }
-        return attr
     }
 }

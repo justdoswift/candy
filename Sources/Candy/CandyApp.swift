@@ -6,6 +6,7 @@ struct CandyApp: App {
     @StateObject private var store: AppStore
 
     init() {
+        FontRegistrar.registerBundledFonts()
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
             SnapshotRunner.run(to: args[i + 1])
