@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import CandyKit
 
 @MainActor
 final class TooltipModel: ObservableObject {
@@ -49,23 +51,20 @@ extension View {
     }
 }
 
-/// Draws the hovered tooltip above all content, clamped inside the window.
+/// Draws the hovered tooltip above all content. Placement flips away from
+/// the nearest window edge and is clamped inside the window.
 struct TooltipOverlay: View {
     @EnvironmentObject private var tooltip: TooltipModel
 
     var body: some View {
         GeometryReader { geo in
             let debug = SnapshotContext.debugTooltip
-            // Convert from the named root space into this overlay's own space.
             let origin = geo.frame(in: .named("root")).origin
             let rootSize = geo.frame(in: .named("root")).size
             if let text = debug?.text ?? tooltip.text {
                 let r = debug?.rect ?? tooltip.rect
-                let bubbleHeight: CGFloat = 22
-                let gap: CGFloat = 6
-                let fitsBelow = r.maxY + gap + bubbleHeight <= rootSize.height - 4
-                let yRoot = fitsBelow ? r.maxY + gap + bubbleHeight / 2 : r.minY - gap - bubbleHeight / 2
-                let xRoot = min(max(r.midX, 60), max(60, rootSize.width - 60))
+                let bubble = measure(text)
+                let placed = TooltipPlacement.place(anchor: r, bubble: bubble, bounds: rootSize)
                 Text(text)
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white)
@@ -73,11 +72,17 @@ struct TooltipOverlay: View {
                     .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x17171A, alpha: 0.92)))
                     .fixedSize()
-                    .position(x: xRoot - origin.x, y: yRoot - origin.y)
+                    .position(x: placed.center.x - origin.x, y: placed.center.y - origin.y)
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
                     .allowsHitTesting(false)
             }
         }
         .allowsHitTesting(false)
+    }
+
+    private func measure(_ text: String) -> CGSize {
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11)]
+        let size = (text as NSString).size(withAttributes: attrs)
+        return CGSize(width: ceil(size.width) + 16, height: ceil(size.height) + 8)
     }
 }

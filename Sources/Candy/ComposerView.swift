@@ -212,17 +212,18 @@ struct ModelRowSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *), !SnapshotContext.isRendering {
             if selected {
-                content.glassEffect(.regular.tint(Theme.accent.opacity(0.22)).interactive(), in: RoundedRectangle(cornerRadius: 7))
-            } else if hovered {
-                content.glassEffect(.clear.interactive(), in: RoundedRectangle(cornerRadius: 7))
+                content.glassEffect(.regular.tint(Theme.accent.opacity(0.12)).interactive(), in: RoundedRectangle(cornerRadius: 7))
             } else {
-                content
+                content.background(
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(hovered ? Theme.ink.opacity(0.05) : .clear)
+                )
             }
         } else {
             content.background(
                 RoundedRectangle(cornerRadius: 7)
                     .fill(
-                        selected ? Theme.accent.opacity(0.16)
+                        selected ? Theme.accent.opacity(0.10)
                         : (hovered ? Theme.ink.opacity(0.05) : .clear)
                     )
             )

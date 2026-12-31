@@ -11,17 +11,19 @@ struct SettingsItemSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *), !SnapshotContext.isRendering {
             if selected {
-                content.glassEffect(.regular.tint(Theme.accent.opacity(0.20)).interactive(), in: RoundedRectangle(cornerRadius: radius))
-            } else if hovered {
-                content.glassEffect(.clear.interactive(), in: RoundedRectangle(cornerRadius: radius))
+                content.glassEffect(.regular.tint(Theme.accent.opacity(0.10)).interactive(), in: RoundedRectangle(cornerRadius: radius))
             } else {
-                content
+                // Hover stays a quiet tinted fill, never competing with the selected glass.
+                content.background(
+                    RoundedRectangle(cornerRadius: radius)
+                        .fill(hovered ? Theme.ink.opacity(0.05) : .clear)
+                )
             }
         } else {
             content.background(
                 RoundedRectangle(cornerRadius: radius)
                     .fill(
-                        selected ? Theme.accent.opacity(0.16)
+                        selected ? Theme.accent.opacity(0.09)
                         : (hovered ? Theme.ink.opacity(0.04) : .clear)
                     )
             )
