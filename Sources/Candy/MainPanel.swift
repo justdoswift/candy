@@ -60,6 +60,7 @@ struct MainPanel: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(0)
+                .help(store.state.panelTitle)
 
             if !store.state.repo.isEmpty {
                 HStack(spacing: 3) {
@@ -71,6 +72,7 @@ struct MainPanel: View {
                 }
                 .foregroundStyle(Theme.muted)
                 .fixedSize()
+                .help("git 仓库：\(store.state.repo)")
             }
             if !store.state.cwd.isEmpty {
                 HStack(spacing: 3) {
@@ -83,6 +85,7 @@ struct MainPanel: View {
                 }
                 .foregroundStyle(Theme.muted)
                 .layoutPriority(1)
+                .help(store.state.cwd)
             }
 
             Spacer(minLength: 8)
@@ -99,11 +102,8 @@ struct MainPanel: View {
                 Image(systemName: publishing ? "ellipsis" : "paperplane")
                     .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(Theme.ink)
-                    .frame(width: 22, height: 16)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5)
-                            .fill(hoverPublish ? Color(hex: 0x17171A, alpha: 22/255) : .clear)
-                    )
+                    .frame(width: 22)
+                    .modifier(HoverGlassRect(hovered: hoverPublish, radius: 5, height: 16))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

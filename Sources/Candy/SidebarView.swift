@@ -79,12 +79,22 @@ struct ProjectRowView: View {
             }
             .buttonStyle(.plain)
             .help(expanded ? "折叠项目" : "展开项目")
-            Text(project.name)
-                .font(.system(size: 11.5))
-                .foregroundStyle(active ? Theme.ink : Theme.ink2)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                store.selectProject(project.path)
+                if !expanded { store.toggleProject(project.path) }
+            } label: {
+                Text(project.name)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(active ? Theme.ink : Theme.ink2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(project.path)
+
             if hovered {
                 MiniButton(symbol: "plus", help: "在此项目新建会话") { store.newSessionInProject(project.path) }
                 MiniButton(symbol: "xmark", help: "移除项目") { store.closeProject(project.path) }
@@ -96,10 +106,6 @@ struct ProjectRowView: View {
             Capsule().fill(active ? Color.white.opacity(0.82) : (hovered ? Color(hex: 0x17171A, alpha: 0.08) : .clear))
         )
         .contentShape(Capsule())
-        .onTapGesture {
-            store.selectProject(project.path)
-            if !expanded { store.toggleProject(project.path) }
-        }
         .onHover { h in localHover = h; hoverProject = h ? project.path : (hoverProject == project.path ? "" : hoverProject) }
     }
 }
@@ -115,8 +121,8 @@ struct MiniButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.ink2)
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(hover ? Color(hex: 0x17171A, alpha: 0.12) : .clear))
+                .modifier(HoverGlassCircle(hovered: hover, diameter: 22))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
@@ -132,25 +138,36 @@ struct SessionRowView: View {
     @State private var hover = false
 
     private var selected: Bool { !idle && row.id == store.state.current }
+    private var title: String { row.title.isEmpty ? "新会话" : row.title }
 
     var body: some View {
         HStack(spacing: 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(selected ? Color(hex: 0x201F1C, alpha: 0.93) : Color.white.opacity(0.78))
-                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(selected ? Color.white.opacity(0.38) : Color(hex: 0x787264, alpha: 0.2), lineWidth: 1))
-                Image(systemName: "terminal")
-                    .font(.system(size: 6.5, weight: .medium))
-                    .foregroundStyle(selected ? Theme.panel : Theme.muted)
+            Button {
+                if idle { store.restoreSession(row.id) } else { store.open(row.id) }
+            } label: {
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(selected ? Color(hex: 0x201F1C, alpha: 0.93) : Color.white.opacity(0.78))
+                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(selected ? Color.white.opacity(0.38) : Color(hex: 0x787264, alpha: 0.2), lineWidth: 1))
+                        Image(systemName: "terminal")
+                            .font(.system(size: 6.5, weight: .medium))
+                            .foregroundStyle(selected ? Theme.panel : Theme.muted)
+                    }
+                    .frame(width: 12, height: 12)
+                    .opacity(idle ? 0.55 : 1)
+                    Text(title)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(selected ? Theme.ink : (idle ? Theme.muted : Theme.ink2))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
             }
-            .frame(width: 12, height: 12)
-            .opacity(idle ? 0.55 : 1)
-            Text(row.title.isEmpty ? "新会话" : row.title)
-                .font(.system(size: 11.5))
-                .foregroundStyle(selected ? Theme.ink : (idle ? Theme.muted : Theme.ink2))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
+            .buttonStyle(.plain)
+            .help(idle ? "恢复并打开：\(title)" : title)
+
             if hover {
                 if idle {
                     MiniButton(symbol: "archivebox", help: "归档") { store.archiveSession(row.id) }
@@ -171,9 +188,6 @@ struct SessionRowView: View {
         )
         .shadow(color: selected ? Color(red: 60/255, green: 56/255, blue: 48/255, opacity: 26/255) : .clear, radius: 4, x: 0, y: 2)
         .contentShape(Capsule())
-        .onTapGesture {
-            if idle { store.restoreSession(row.id) } else { store.open(row.id) }
-        }
         .contextMenu {
             if idle {
                 Button("恢复") { store.restoreSession(row.id) }
@@ -214,6 +228,7 @@ struct IdleFoldView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help(store.state.idleExpanded ? "折叠闲置会话" : "展开闲置会话")
             if store.state.idleExpanded {
                 ForEach(store.state.idleSessions) { row in
                     SessionRowView(store: store, row: row, indent: 28, idle: true)

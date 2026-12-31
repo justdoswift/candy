@@ -122,6 +122,43 @@ struct TopChrome: View {
     }
 }
 
+/// Interactive Liquid Glass disc shown behind a hovered icon button.
+struct HoverGlassCircle: ViewModifier {
+    let hovered: Bool
+    let diameter: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *), !SnapshotContext.isRendering, hovered {
+            content
+                .frame(width: diameter, height: diameter)
+                .glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            content
+                .frame(width: diameter, height: diameter)
+                .background(Circle().fill(hovered ? Color(hex: 0x17171A, alpha: 0.10) : .clear))
+        }
+    }
+}
+
+/// Interactive Liquid Glass rounded rect behind a hovered toolbar button.
+struct HoverGlassRect: ViewModifier {
+    let hovered: Bool
+    let radius: CGFloat
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *), !SnapshotContext.isRendering, hovered {
+            content
+                .frame(height: height)
+                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: radius))
+        } else {
+            content
+                .frame(height: height)
+                .background(RoundedRectangle(cornerRadius: radius).fill(hovered ? Color(hex: 0x17171A, alpha: 22/255) : .clear))
+        }
+    }
+}
+
 struct IconButton: View {
     let symbol: String
     var help: String = ""
@@ -133,8 +170,8 @@ struct IconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(Theme.ink2)
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(hover ? Color(hex: 0x17171A, alpha: 0.12) : .clear))
+                .modifier(HoverGlassCircle(hovered: hover, diameter: 26))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }

@@ -67,6 +67,7 @@ struct ComposerView: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(store.state.infoOpen ? Color(hex: 0x17171A, alpha: 30/255) : .clear))
         }
         .buttonStyle(.plain)
+        .help("版本与 Agent 信息")
     }
 
     private var modelChip: some View {
@@ -90,6 +91,7 @@ struct ComposerView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .help("选择模型")
         .popover(isPresented: $store.state.modelMenu, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(store.state.models) { m in
@@ -112,6 +114,7 @@ struct ComposerView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(m.id)
                 }
             }
             .padding(6)
@@ -129,10 +132,12 @@ struct ComposerView: View {
             Circle()
                 .stroke(gaugeColor, lineWidth: 2)
                 .frame(width: 16, height: 16)
+                .help("上下文 \(store.state.ctxTokens) / \(store.state.ctxWindow)")
             Image(systemName: "gauge.with.dots.needle.33percent")
                 .font(.system(size: 14))
                 .foregroundStyle(store.state.speedTPS > 0 ? Theme.accent : Theme.muted)
                 .frame(height: 24)
+                .help("速度 \(store.state.speedTPS) tok/s")
         }
     }
 
@@ -155,6 +160,7 @@ struct ComposerView: View {
             .frame(width: 32, height: 32)
         }
         .buttonStyle(.plain)
+        .help(store.state.running ? "停止" : "发送")
     }
 
     private var sendBackground: Color {
