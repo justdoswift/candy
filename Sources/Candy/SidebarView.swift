@@ -66,13 +66,13 @@ struct ProjectRowView: View {
     private var expanded: Bool { store.state.isExpanded(project.path) }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             Button { store.toggleProject(project.path) } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(Theme.muted)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
-                    .frame(width: 12, height: 12)
+                    .frame(width: 20, height: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -88,6 +88,7 @@ struct ProjectRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -98,7 +99,8 @@ struct ProjectRowView: View {
                 MiniButton(symbol: "xmark", help: "移除项目") { store.closeProject(project.path) }
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.leading, 4)
+        .padding(.trailing, 8)
         .frame(height: 32)
         .background(
             Capsule().fill(active ? Color.white.opacity(0.82) : (hovered ? Color(hex: 0x17171A, alpha: 0.08) : .clear))
@@ -139,7 +141,7 @@ struct SessionRowView: View {
     private var title: String { row.title.isEmpty ? "新会话" : row.title }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             Button {
                 if idle { store.restoreSession(row.id) } else { store.open(row.id) }
             } label: {
@@ -161,6 +163,9 @@ struct SessionRowView: View {
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
                 }
+                .padding(.leading, indent)
+                .padding(.trailing, hover ? 0 : 8)
+                .frame(height: 32)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -175,8 +180,7 @@ struct SessionRowView: View {
                 }
             }
         }
-        .padding(.leading, indent)
-        .padding(.trailing, 8)
+        .padding(.trailing, 4)
         .frame(height: 32)
         .background(
             Capsule().fill(selected ? Color.white.opacity(0.93) : (hover ? Color.white.opacity(0.77) : .clear))
