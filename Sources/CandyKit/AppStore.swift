@@ -30,6 +30,8 @@ public final class AppStore: ObservableObject {
     /// Called when a run finishes with the session id, its title and the last
     /// assistant reply (used for the completion notification).
     public var onRunFinished: ((String, String, String) -> Void)?
+    /// Called with the number of unread sessions whenever it changes (dock badge).
+    public var onUnreadChanged: ((Int) -> Void)?
     private var updatePollTask: Task<Void, Never>?
 
     public init(client: KiwiClient, env: [String: String] = ProcessInfo.processInfo.environment, appVersion: String = "0.0.4") {
@@ -523,6 +525,7 @@ public final class AppStore: ObservableObject {
 
     public func send() {
         if handleSlashIfNeeded() { return }
+        clearUnread(state.current)
         guard !state.running else { return }
         let raw = state.input.trimmingCharacters(in: .whitespacesAndNewlines)
         let atts = state.attachments
@@ -571,6 +574,7 @@ public final class AppStore: ObservableObject {
     /// message is shown immediately; kiwi injects it at the next turn boundary.
     public func steer() {
         if handleSlashIfNeeded() { return }
+        clearUnread(state.current)
         guard state.running else { send(); return }
         let raw = state.input.trimmingCharacters(in: .whitespacesAndNewlines)
         let atts = state.attachments
@@ -630,6 +634,7 @@ public final class AppStore: ObservableObject {
     /// and process, so switching never blocks on a running session. Opening a
     /// session also spawns its own kiwi process (visible in the resource panel).
     public func open(_ id: String) {
+        clearUnread(id)
         guard id != state.current else { return }
         state.current = id
         applyProject(for: id)
@@ -736,6 +741,22 @@ public final class AppStore: ObservableObject {
     }
 
     /// Brings an idle or archived session back to the active list and opens it.
+    private func markUnread(_ sid: String) {
+        guard !sid.isEmpty, !state.unread.contains(sid) else { return }
+        state.unread.insert(sid)
+        onUnreadChanged?(state.unread.count)
+    }
+
+    private func clearUnread(_ sid: String) {
+        guard state.unread.remove(sid) != nil else { return }
+        onUnreadChanged?(state.unread.count)
+    }
+
+    /// Called when the app becomes active: the visible session is now read.
+    public func clearUnreadForCurrent() {
+        clearUnread(state.current)
+    }
+
     public func restoreSession(_ id: String) {
         guard !state.isRunning(id) else { return }
         var meta = state.sessionMeta[id] ?? SessionMeta()
@@ -1026,6 +1047,8 @@ public final class AppStore: ObservableObject {
             if !ok { EventReducer.pushError(&rt, Wire.string(obj["error"])) }
             state.runtimes[sid] = rt
             if ok {
+                let visible = state.current == sid && (NSApp?.isActive ?? true)
+                if !visible { markUnread(sid) }
                 let reply = rt.lines.last(where: { $0.kind == .assistant })?.text ?? ""
                 onRunFinished?(sid, title(for: sid), reply)
                 if state.autocompactPct >= 1, state.ctxWindow > 0, rt.ctxTokens > 0 {

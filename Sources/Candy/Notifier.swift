@@ -67,26 +67,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 @MainActor
 final class DockBadge {
     static var count = 0
-    private static var observer: NSObjectProtocol?
 
-    static func install() {
-        guard observer == nil else { return }
-        observer = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification,
-            object: nil,
-            queue: .main
-        ) { _ in
-            Task { @MainActor in clear() }
-        }
+    static func install() {}
+
+    static func set(_ n: Int) {
+        count = max(0, n)
+        NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
     }
 
-    static func increment() {
-        count += 1
-        NSApp.dockTile.badgeLabel = "\(count)"
-    }
+    static func increment() { set(count + 1) }
 
-    static func clear() {
-        count = 0
-        NSApp.dockTile.badgeLabel = nil
-    }
+    static func clear() { set(0) }
 }

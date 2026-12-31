@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.15
+
+- 模型下拉每项前面显示对应 provider 的 logo（Vercel、RouterPlus、OpenKodo、Fireworks、WorkBuddy、DeepSeek），未知 provider 显示首字母徽标。
+- 侧边栏会话运行中时左侧图标换成 loading 动画；完成后若未查看则在右侧显示未读圆点。
+- Candy 应用图标增加未读角标，数量与未读会话一致，切回应用查看当前会话后清除。
+
+
 ## 0.0.14
 
 - 上下文圆环提示改为百分比并显示自动压缩触发比例（如「上下文 3% · 自动压缩 50% 触发」）；圆环上标出自动压缩阈值刻度，达到阈值时变色。

@@ -45,6 +45,27 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(TextUtil.fmtSpeed(s.speedRate10), "76词元/秒")
     }
 
+    func testUnreadStateHelpers() {
+        var s = AppState()
+        XCTAssertFalse(s.isUnread("s-1"))
+        s.unread = ["s-1"]
+        XCTAssertTrue(s.isUnread("s-1"))
+        XCTAssertFalse(s.isUnread("s-2"))
+    }
+
+    func testProviderLogoMapping() {
+        XCTAssertEqual(ProviderLogo.assetName(for: "vercel/deepseek/deepseek-v4.1-flash-1214"), "provider-vercel")
+        XCTAssertTrue(ProviderLogo.isTemplate(for: "vercel/deepseek/deepseek-v4.1-flash-1214"))
+        XCTAssertEqual(ProviderLogo.assetName(for: "routerplus/deepseek/deepseek-v4.1-flash-1214"), "provider-routerplus")
+        XCTAssertEqual(ProviderLogo.assetName(for: "openkodo-cache/deepseek-v4.1-flash-1214"), "provider-openkodo")
+        XCTAssertEqual(ProviderLogo.assetName(for: "openkodo/deepseek-v4.1-flash-1214"), "provider-openkodo")
+        XCTAssertEqual(ProviderLogo.assetName(for: "fireworks-nexus/accounts/fireworks/routers/x"), "provider-fireworks")
+        XCTAssertEqual(ProviderLogo.assetName(for: "workbuddy/deepseek-v4.1-flash"), "provider-workbuddy")
+        XCTAssertEqual(ProviderLogo.assetName(for: "mystery/deepseek-v4"), "provider-deepseek")
+        XCTAssertNil(ProviderLogo.assetName(for: "mystery/some-model"))
+        XCTAssertEqual(ProviderLogo.fallbackLetter(for: "mystery/some-model"), "M")
+    }
+
     func testContextTooltipShowsPercentAndAutocompact() {
         XCTAssertEqual(TextUtil.contextPct(tokens: 25970, window: 1000000), 3)
         XCTAssertEqual(TextUtil.contextPct(tokens: 0, window: 1000000), 0)

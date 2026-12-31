@@ -30,11 +30,12 @@ struct CandyApp: App {
                     store.startUpdatePolling()
                     Notifier.shared.setup()
                     DockBadge.install()
+                    store.onUnreadChanged = { count in DockBadge.set(count) }
+                    DockBadge.set(store.state.unread.count)
                     store.onRunFinished = { sid, title, reply in
                         // Notify when the app is in the background, or when a
                         // background session finished while you look elsewhere.
                         if NSApp.isActive && store.state.current == sid { return }
-                        DockBadge.increment()
                         Notifier.shared.notifyFinished(sessionID: sid, title: title, body: Notifier.firstLine(reply))
                     }
                     Notifier.shared.onOpenSession = { sid in

@@ -284,17 +284,18 @@ struct LineRowView: View, Equatable {
 /// Left-aligned loading icon shown at the bottom of the transcript while a
 /// turn is running (no text).
 struct LoadingIndicator: View {
+    var size: CGFloat = 14
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             let angle = (t * 300).truncatingRemainder(dividingBy: 360)
             Circle()
                 .trim(from: 0, to: 0.28)
-                .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                .frame(width: 14, height: 14)
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: max(1.8, size * 0.16), lineCap: .round))
+                .frame(width: size, height: size)
                 .rotationEffect(.degrees(angle))
         }
-        .frame(width: 16, height: 16)
+        .frame(width: size + 2, height: size + 2)
         .accessibilityLabel("加载中")
     }
 }

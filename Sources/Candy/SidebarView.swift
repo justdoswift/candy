@@ -195,20 +195,24 @@ struct SessionRowView: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    KiwiLogo(size: 14)
-                        .opacity(idle ? 0.55 : 1)
+                    if running {
+                        LoadingIndicator(size: 13)
+                    } else {
+                        KiwiLogo(size: 14)
+                            .opacity(idle ? 0.55 : 1)
+                    }
                     Text(title)
                         .font(.system(size: 11.5))
                         .foregroundStyle(selected ? Theme.ink : (idle ? Theme.muted : Theme.ink2))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
-                    if running && !selected {
-                        // Background session still streaming.
+                    if store.state.isUnread(row.id) {
                         Circle()
                             .fill(Theme.accent)
-                            .frame(width: 5, height: 5)
+                            .frame(width: 6, height: 6)
                             .padding(.trailing, hover ? 0 : 8)
+                            .accessibilityLabel("未读")
                     }
                 }
                 .padding(.leading, indent)

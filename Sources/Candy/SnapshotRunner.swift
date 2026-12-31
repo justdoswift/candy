@@ -87,6 +87,12 @@ enum SnapshotRunner {
             ]
             s.lines[1].dividerBefore = true
             s.newest = 1
+        case "unread":
+            s.unread = ["s-2"]
+            var rt = SessionRuntime()
+            rt.running = true
+            rt.status = .running
+            s.runtimes["s-1"] = rt
         case "slashspan":
             s.input = "/thinking "
         case "streaming":
@@ -133,6 +139,14 @@ enum SnapshotRunner {
             SnapshotContext.debugTooltip = ("选择模型", CGRect(x: 264, y: 662, width: 176.5, height: 24))
         case "menu":
             s.modelMenu = true
+            s.models = [
+                ModelRow(id: "vercel/deepseek/deepseek-v4.1-flash-1214", context: 1048576),
+                ModelRow(id: "routerplus/deepseek/deepseek-v4.1-flash-1214", context: 1048576),
+                ModelRow(id: "openkodo-cache/deepseek-v4.1-flash-1214", context: 1000000),
+                ModelRow(id: "fireworks-nexus/accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast", context: 1048576),
+                ModelRow(id: "workbuddy/deepseek-v4.1-flash", context: 1000000),
+                ModelRow(id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000),
+            ]
         case "resources":
             s.resourceOpen = true
             s.models = [

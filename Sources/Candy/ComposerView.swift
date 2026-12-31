@@ -518,6 +518,7 @@ struct ComposerView: View {
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(m.id == store.state.model ? Theme.accent : .clear)
                             .frame(width: 12, alignment: .leading)
+                        ProviderLogoView(modelID: m.id, size: 16)
                         Text(m.id)
                             .font(.system(size: 11.5))
                             .foregroundStyle(m.id == store.state.model ? Theme.ink : Theme.ink2)
@@ -747,7 +748,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.14"
+    static let version = "0.0.15"
 }
 
 /// Accepts files dragged onto the composer; skipped in offscreen snapshots

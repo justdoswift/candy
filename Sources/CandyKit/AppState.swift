@@ -175,6 +175,8 @@ public struct AppState: Sendable {
     public var models: [ModelRow] = []
     public var model: String = ""
     public var skills: [SkillRow] = []
+    /// Sessions whose run finished while the user was not looking at them.
+    public var unread: Set<String> = []
     public var thinkingLevel: String = ""
     public var autocompactPct: Int = 0
     public var modelMenu: Bool = false
@@ -249,6 +251,11 @@ public struct AppState: Sendable {
     /// Whether the session with this id has a run in flight (sidebar indicator).
     public func isRunning(_ id: String) -> Bool {
         runtimes[id]?.running ?? false
+    }
+
+    /// Whether the session finished while unread (sidebar unread dot).
+    public func isUnread(_ id: String) -> Bool {
+        unread.contains(id)
     }
 }
 
