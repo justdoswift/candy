@@ -8,6 +8,8 @@ Designed with the **Kinetic Cut App Icons** system (`intobrand/kinetic-cut-app-i
 
 ## Files
 
+- `kiwi-icon.svg` — **chosen final**: kiwi mark on the green base (1024 px preview: `preview/kiwi-green-1024.png`).
+
 - `logos/kiwi-slice.svg` — dark ink master (`#121216`) for light bases.
 - `logos/kiwi-slice-reverse.svg` — light ink reverse (`#F6F6F3`) for dark bases.
 - `combined/` — full-bleed 256 × 256 combinations: white / yellow / green (master), black / red / blue / prism (reverse).
