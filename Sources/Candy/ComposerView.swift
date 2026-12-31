@@ -7,6 +7,7 @@ struct ComposerView: View {
     @FocusState private var focused: Bool
     @State private var hoverInfo = false
     @State private var hoverModel = false
+    @State private var hoveredModelRow: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -127,13 +128,15 @@ struct ComposerView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7)
-                                .fill(m.id == store.state.model ? Color(hex: 0x17171A, alpha: 18/255) : .clear)
-                        )
+                        .modifier(ModelRowSurface(selected: m.id == store.state.model, hovered: hoveredModelRow == m.id))
                         .contentShape(Rectangle())
+                        .animation(.easeOut(duration: 0.12), value: hoveredModelRow)
                     }
                     .buttonStyle(.plain)
+                    .onHover { inside in
+                        if inside { hoveredModelRow = m.id }
+                        else if hoveredModelRow == m.id { hoveredModelRow = nil }
+                    }
                     .fastTooltip(m.id)
                 }
             }
@@ -198,6 +201,32 @@ struct ComposerView: View {
         .animation(.easeOut(duration: 0.18), value: store.state.running)
         .animation(.easeOut(duration: 0.18), value: store.state.canSend)
         .fastTooltip(store.state.running ? "停止" : "发送")
+    }
+}
+
+/// Model menu row: regular glass when selected, light (clear) glass on hover.
+struct ModelRowSurface: ViewModifier {
+    let selected: Bool
+    let hovered: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *), !SnapshotContext.isRendering {
+            if selected {
+                content.glassEffect(.regular.tint(Theme.accent.opacity(0.22)).interactive(), in: RoundedRectangle(cornerRadius: 7))
+            } else if hovered {
+                content.glassEffect(.clear.interactive(), in: RoundedRectangle(cornerRadius: 7))
+            } else {
+                content
+            }
+        } else {
+            content.background(
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(
+                        selected ? Theme.accent.opacity(0.16)
+                        : (hovered ? Color(hex: 0x17171A, alpha: 9/255) : .clear)
+                    )
+            )
+        }
     }
 }
 
