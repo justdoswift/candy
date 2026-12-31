@@ -48,7 +48,7 @@ test "errors are classified with a next step" {
     let e = s.lines[0u64].text.clone()
     let h = s.lines[1u64].text.clone()
     assert e.starts_with("凭据无效：")
-    assert h.starts_with("检查 SWEETEST_API_KEY")
+    assert h.starts_with("检查 KIWI_API_KEY")
 }
 
 test "session list and messages parse" {
@@ -88,17 +88,17 @@ test "view mounts composer, sessions and transcript" {
         let _ = sess.step_frame()?
         assert sess.box_of_test_id("composer") is .Some
         assert sess.box_of_test_id("session-s-1") is .Some
-        assert sess.box_of_test_id("current-session") is .Some
+        assert sess.box_of_test_id("current-session") is .None
         assert sess.box_of_test_id("line-1") is .Some
         assert sess.box_of_test_id("repo") is .Some
         assert sess.box_of_test_id("model-select") is .Some
         assert sess.box_of_test_id("stats") is .Some
-        let msgs = sess.click_test_id("new-session")
+        let msgs = sess.click_test_id("add-project")
         assert msgs.len() > 0u64
         let got_new = false
         let first = msgs[0u64].clone()
         match move first {
-            .NewSession => got_new = true,
+            .AddProject => got_new = true,
             _ => ()
         }
         assert got_new
@@ -120,9 +120,59 @@ test "empty state leaves only the composer" {
         sess.save_png("/tmp/candy-test-shots/empty.png")?
     }
 }
-test "bundled sweetest resolves from the app executable" {
+
+test "sidebar lists projects and shows actions on hover" {
+    provide { zrowui_ui.Headless, std.sys.Host } {
+        let s = empty_state()
+        s.projects.push(ProjectRow { name: "kiwi", path: "/tmp/kiwi" })
+        s.hover_project = "/tmp/kiwi"
+        let sess = zrowui_ui.AppSession.new<Msg>(app_config("Candy project", 1080u32, 720u32))?
+        defer sess.close()
+        sess.mount(view_main(s))
+        let _ = sess.step_frame()?
+        assert sess.box_of_test_id("project-0") is .Some
+        assert sess.box_of_test_id("project-new-0") is .Some
+        assert sess.box_of_test_id("project-close-0") is .Some
+        let msgs = sess.click_test_id("project-new-0")
+        let got = false
+        for i in 0u64..msgs.len() {
+            match msgs[i] {
+                .NewSessionInProject(p) => if p == "/tmp/kiwi" { got = true },
+                _ => (),
+            }
+        }
+        assert got
+        let msgs2 = sess.click_test_id("project-close-0")
+        let got2 = false
+        for i in 0u64..msgs2.len() {
+            match msgs2[i] {
+                .CloseProject(p) => if p == "/tmp/kiwi" { got2 = true },
+                _ => (),
+            }
+        }
+        assert got2
+        // no hover → actions hidden
+        let s2 = empty_state()
+        s2.projects.push(ProjectRow { name: "kiwi", path: "/tmp/kiwi" })
+        let sess2 = zrowui_ui.AppSession.new<Msg>(app_config("Candy project 2", 1080u32, 720u32))?
+        defer sess2.close()
+        sess2.mount(view_main(s2))
+        let _ = sess2.step_frame()?
+        assert sess2.box_of_test_id("project-0") is .Some
+        assert sess2.box_of_test_id("project-new-0") is .None
+        assert sess2.box_of_test_id("project-close-0") is .None
+    }
+}
+
+test "project helpers trim and base paths" {
+    assert trim_slash("/tmp/kiwi/") == "/tmp/kiwi"
+    assert trim_slash("/") == "/"
+    assert path_base("/tmp/kiwi/") == "kiwi"
+    assert path_base("/tmp/kiwi") == "kiwi"
+}
+test "bundled kiwi resolves from the app executable" {
     assert version_text() == "0.0.3"
-    assert bundled_sweetest_path("/Applications/Candy.app/Contents/MacOS/candy") == "/Applications/Candy.app/Contents/Resources/bin/sweetest"
-    assert bundled_sweetest_path("/tmp/candy") == "/tmp/sweetest"
-    assert bundled_sweetest_path("candy") == "sweetest"
+    assert bundled_kiwi_path("/Applications/Candy.app/Contents/MacOS/candy") == "/Applications/Candy.app/Contents/Resources/bin/kiwi"
+    assert bundled_kiwi_path("/tmp/candy") == "/tmp/kiwi"
+    assert bundled_kiwi_path("candy") == "kiwi"
 }

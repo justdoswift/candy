@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Candy.app with a bundled sweetest agent binary.
+# Build Candy.app with a bundled kiwi agent binary.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
@@ -8,8 +8,8 @@ export PATH="$HOME/.zrowui/bin:$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 VERSION="$(sed -n 's/^[[:space:]]*version: "\(.*\)"/\1/p' app/package.blood | head -1)"
 if [ -z "$VERSION" ]; then echo "cannot read version from app/package.blood" >&2; exit 1; fi
 
-if [ ! -f sweetest/package.blood ]; then
-  echo "==> fetching sweetest submodule"
+if [ ! -f kiwi/package.blood ]; then
+  echo "==> fetching kiwi submodule"
   git submodule update --init --recursive
 fi
 
@@ -17,10 +17,10 @@ APP="$ROOT/build/Candy.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 
-SWEETEST_HEAD="$(git -C sweetest rev-parse --short HEAD 2>/dev/null || echo unknown)"
-echo "==> building bundled sweetest ($SWEETEST_HEAD)"
-( cd sweetest && blood build sweetest.main -o "$APP/Contents/Resources/bin/sweetest" )
-printf '%s\n' "$SWEETEST_HEAD" > "$APP/Contents/Resources/bin/.sweetest-version"
+KIWI_HEAD="$(git -C kiwi rev-parse --short HEAD 2>/dev/null || echo unknown)"
+echo "==> building bundled kiwi ($KIWI_HEAD)"
+( cd kiwi && blood build kiwi.main -o "$APP/Contents/Resources/bin/kiwi" )
+printf '%s\n' "$KIWI_HEAD" > "$APP/Contents/Resources/bin/.kiwi-version"
 
 echo "==> building Candy $VERSION"
 blood build candy.main -o "$APP/Contents/MacOS/candy"
@@ -43,8 +43,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-chmod +x "$APP/Contents/MacOS/candy" "$APP/Contents/Resources/bin/sweetest"
+chmod +x "$APP/Contents/MacOS/candy" "$APP/Contents/Resources/bin/kiwi"
 if [ "${CANDY_SKIP_SIGN:-0}" != "1" ]; then
   codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
 fi
-echo "Built $APP ($VERSION, sweetest $SWEETEST_HEAD)"
+echo "Built $APP ($VERSION, kiwi $KIWI_HEAD)"

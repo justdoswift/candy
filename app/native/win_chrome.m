@@ -44,6 +44,8 @@ static void candy_add_drag_view(NSWindow *w) {
     [content addSubview:drag positioned:NSWindowAbove relativeTo:nil];
 }
 
+static void candy_move_traffic_lights(NSWindow *w, CGFloat dy);
+
 static void candy_apply_chrome(void) {
     for (NSWindow *w in NSApp.windows) {
         if (!(w.styleMask & NSWindowStyleMaskTitled)) continue;
@@ -55,7 +57,21 @@ static void candy_apply_chrome(void) {
             [w setFrame:[w frameRectForContentRect:content] display:NO];
             [w invalidateShadow];
         }
+        candy_move_traffic_lights(w, 1.0);
         candy_add_drag_view(w);
+    }
+}
+
+// Nudge the three standard window buttons down a hair so they line up with the panel header row.
+static void candy_move_traffic_lights(NSWindow *w, CGFloat dy) {
+    for (NSNumber *k in @[@(NSWindowCloseButton), @(NSWindowMiniaturizeButton), @(NSWindowZoomButton)]) {
+        NSButton *b = [w standardWindowButton:(NSWindowButton)k.integerValue];
+        if (!b) continue;
+        NSRect f = b.frame;
+        if (b.tag == 4242) continue;
+        f.origin.y -= dy;
+        b.frame = f;
+        b.tag = 4242;
     }
 }
 

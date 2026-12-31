@@ -122,14 +122,14 @@ test "motion: running indicator breathes while running" {
     }
 }
 
-test "motion: new-session button press is instant and release eases back" {
+test "motion: add-project button press is instant and release eases back" {
     provide { zrowui_ui.Headless, std.sys.Host } {
         let sess = zrowui_ui.AppSession.new<Msg>(app_config("Candy motion", 1080u32, 720u32))?
         defer sess.close()
         sess.set_time_ms(0u64)
         sess.mount(view_main(motion_state()))
         let _ = sess.step_frame()?
-        let .Some(b) = sess.box_of_test_id("new-session") else { assert false; return }
+        let .Some(b) = sess.box_of_test_id("add-project") else { assert false; return }
         let cx = b[0u64] + b[2u64] / 2.0f32
         let cy = b[1u64] + b[3u64] / 2.0f32
         let _ = sess.press_down_at(cx, cy)

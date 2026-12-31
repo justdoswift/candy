@@ -1,3 +1,3 @@
-[submodule "sweetest"]
-	path = sweetest
-	url = https://github.com/justdoswift/sweetest.git
+[submodule "kiwi"]
+	path = kiwi
+	url = https://github.com/justdoswift/kiwi.git

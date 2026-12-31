@@ -73,7 +73,7 @@ test "render polish evidence states" {
         e.lines.push(line("user", "❯", "继续"))
         e.lines.push(line("assistant", " ", ""))
         e.lines.push(line("error", "!", "凭据无效：HTTP 401: unauthorized"))
-        e.lines.push(line("hint", " ", "检查 SWEETEST_API_KEY 后重试，或重新发送上一条消息。"))
+        e.lines.push(line("hint", " ", "检查 KIWI_API_KEY 后重试，或重新发送上一条消息。"))
         e.lines.push(line("meta", " ", "■ 已停止本轮"))
         e.status = "error"
         let d = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
@@ -129,14 +129,33 @@ test "render polish evidence states" {
         let _ = cs.step_frame()?
         cs.save_png("${dir}/11-side-collapsed.png")?
 
-        // 12: hover the new-session icon — disc appears only on hover.
+        // 12: hover the add-project icon — disc appears only on hover.
         let hs = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
         defer hs.close()
         hs.mount(view_main(sample_state()))
         let _ = hs.step_frame()?
-        let _ = hs.hover_test_id("new-session")
+        let _ = hs.hover_test_id("add-project")
         let _ = hs.step_frame()?
         hs.save_png("${dir}/12-hover-icon.png")?
+
         assert true
+    }
+}
+
+test "render project row hover shot" {
+    provide { zrowui_ui.Headless, std.sys.Host } {
+        let dir = "/tmp/candy-polish-shots"
+        let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
+        let ps = sample_state()
+        ps.projects.push(ProjectRow { name: "kiwi", path: "/tmp/kiwi" })
+        ps.projects.push(ProjectRow { name: "Candy", path: "/tmp/Candy" })
+        ps.hover_project = "/tmp/kiwi"
+        let pj = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
+        defer pj.close()
+        pj.mount(view_main(ps))
+        let _ = pj.step_frame()?
+        pj.save_png("${dir}/13-projects-hover.png")?
+        assert pj.box_of_test_id("project-new-0") is .Some
+        assert pj.box_of_test_id("project-close-0") is .Some
     }
 }

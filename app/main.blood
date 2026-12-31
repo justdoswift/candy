@@ -5,8 +5,9 @@ namespace candy
 pub struct Line { pub kind: str, pub marker: str, pub text: str }
 pub struct SessionRow { pub id: str, pub title: str, pub messages: u64 }
 pub struct ModelRow { pub id: str, pub context: u64 }
+pub struct ProjectRow { pub name: str, pub path: str }
 
-pub enum Job { List, New, Load(str), Send(str, str, u64, str), Stop }
+pub enum Job { List, New, Load(str), Send(str, str, u64, str), Stop, PickProject, SaveProjects(str), SetCwd(str) }
 
 pub enum Msg {
     Input,
@@ -21,6 +22,13 @@ pub enum Msg {
     PickModel(str),
     ToggleSide,
     RefreshList,
+    AddProject,
+    ProjectPicked(str),
+    HoverProject(str),
+    UnhoverProject(str),
+    SelectProject(str),
+    NewSessionInProject(str),
+    CloseProject(str),
 }
 
 pub struct State {
@@ -42,6 +50,9 @@ pub struct State {
     pub speed_tps: u64,
     pub newest: u64,
     pub side_collapsed: bool,
+    pub projects: Vec<ProjectRow>,
+    pub hover_project: str,
+    pub active_project: str,
 }
 
 pub fn empty_state() -> State {
@@ -51,10 +62,66 @@ pub fn empty_state() -> State {
         models: [], model: "", model_menu: false, repo: "",
         ctx_tokens: 0u64, ctx_window: 0u64, speed_tps: 0u64,
         newest: std.u64.MAX, side_collapsed: false,
+        projects: [], hover_project: "", active_project: "",
     }
 }
 
 fn line(kind: str, marker: str, text: str) -> Line { Line { kind: kind.clone(), marker: marker.clone(), text: text.clone() } }
+
+// ---------- project helpers ----------
+
+fn trim_slash(p: str) -> str {
+    let s = p.clone()
+    while s.len() > 1u64 && s.byte(s.len() - 1u64) == 47u8 { s = s[0u64..s.len() - 1u64].clone() }
+    s
+}
+
+fn path_base(p: str) -> str {
+    let s = trim_slash(p.clone())
+    let cut = 0u64
+    let i = s.len()
+    while i > 0u64 {
+        i -= 1u64
+        if s.byte(i) == 47u8 { cut = i + 1u64; i = 0u64 }
+    }
+    if cut >= s.len() { return s }
+    s[cut..s.len()].clone()
+}
+
+fn projects_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("CANDY_HOME") is .Some(h) { if h.len() > 0u64 { return h.clone() } }
+    if std.sys.Env.var("HOME") is .Some(h) { return "${h}/Library/Application Support/Candy" }
+    ""
+}
+
+fn projects_file() -> str needs { std.sys.Env } {
+    let d = projects_dir()
+    if d.len() == 0u64 { "" } else { "${d}/projects.txt" }
+}
+
+fn projects_body(s: State) -> str {
+    let body = ""
+    for pr in s.projects {
+        std.text.push(mut body, pr.path.clone())
+        std.text.push(mut body, "\n")
+    }
+    body
+}
+
+fn save_projects_at(f: str, body: str) needs { std.sys.Fs } {
+    if f.len() == 0u64 { return }
+    let dir = std.path.parent(f.clone()) ?? ""
+    if dir.len() > 0u64 { let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false } }
+    let _ = try { std.sys.write_text(f, body)?; true } catch { _ => false }
+}
+
+fn pick_project_folder() -> str needs { std.sys.Process } {
+    let c = std.sys.command("/usr/bin/osascript")
+    std.sys.arg(mut c, "-e")
+    std.sys.arg(mut c, "POSIX path of (choose folder with prompt \"添加项目\")")
+    let o = try { std.sys.Process.run_status(c)? } catch { _ => return "" }
+    std.text.trim(o.stdout.clone()).clone()
+}
 
 // ---------- json helpers ----------
 
@@ -244,17 +311,17 @@ fn err_title(raw: str) -> str {
 
 fn err_hint(raw: str) -> str {
     if has_sub(raw.clone(), "401") || has_sub(raw.clone(), "unauthorized") || has_sub(raw.clone(), "Unauthorized") || has_sub(raw.clone(), "403") {
-        "检查 SWEETEST_API_KEY 后重试，或重新发送上一条消息。"
+        "检查 KIWI_API_KEY 后重试，或重新发送上一条消息。"
     } else if has_sub(raw.clone(), "429") {
         "稍等片刻，再重新发送上一条消息。"
     } else if has_sub(raw.clone(), "HTTP 5") {
         "服务端暂时出错，稍后重新发送上一条消息。"
     } else if has_sub(raw.clone(), "transport") {
-        "检查 SWEETEST_BASE_URL 与网络后重试。"
+        "检查 KIWI_BASE_URL 与网络后重试。"
     } else if has_sub(raw.clone(), "finish_reason") {
         "重新发送上一条消息即可继续。"
     } else {
-        "检查 SWEETEST_BASE_URL 与 SWEETEST_API_KEY 后重试。"
+        "检查 KIWI_BASE_URL 与 KIWI_API_KEY 后重试。"
     }
 }
 
@@ -366,6 +433,46 @@ pub fn update(mut s: State, move m: Msg, move ev: zrowui_ui.UiEvent, mut _desk: 
                 let _ = jobs.send(.List)
             }
         }
+        .AddProject => {
+            let _ = jobs.send(.PickProject)
+        }
+        .ProjectPicked(raw) => {
+            let p = trim_slash(raw.clone())
+            if p.len() > 0u64 {
+                let exists = false
+                for pr in s.projects { if pr.path == p { exists = true } }
+                if !exists {
+                    s.projects.push(ProjectRow { name: path_base(p.clone()), path: p.clone() })
+                    let _ = jobs.send(.SaveProjects(projects_body(s.clone())))
+                }
+            }
+        }
+        .HoverProject(p) => { s.hover_project = p.clone() }
+        .UnhoverProject(p) => { if s.hover_project == p { s.hover_project = "" } }
+        .SelectProject(p) => {
+            s.active_project = p.clone()
+            if p.len() > 0u64 { s.repo = path_base(p) }
+            let _ = jobs.send(.SetCwd(p.clone()))
+        }
+        .NewSessionInProject(p) => {
+            s.active_project = p.clone()
+            s.repo = path_base(p)
+            if !s.running {
+                s.pending = "new".clone()
+                let _ = jobs.send(.SetCwd(p.clone()))
+                let _ = jobs.send(.New)
+            }
+        }
+        .CloseProject(p) => {
+            let out: Vec<ProjectRow> = []
+            for pr in s.projects {
+                if pr.path != p { out.push(pr.clone()) }
+            }
+            s.projects = out
+            if s.hover_project == p { s.hover_project = "" }
+            if s.active_project == p { s.active_project = "" }
+            let _ = jobs.send(.SaveProjects(projects_body(s.clone())))
+        }
         .Open(id) => {
             if !s.running && id != s.current {
                 s.current = id.clone()
@@ -418,7 +525,7 @@ pub fn update(mut s: State, move m: Msg, move ev: zrowui_ui.UiEvent, mut _desk: 
             s.status = "error".clone()
             s.pending = ""
             s.lines.push(line("error", "!", why))
-            s.lines.push(line("hint", " ", "确认 sweetest 已安装，或用 SWEETEST_BIN 指定可执行文件路径。"))
+            s.lines.push(line("hint", " ", "确认 kiwi 已安装，或用 KIWI_BIN 指定可执行文件路径。"))
         }
         .Line(json) => {
             let ty = j_str(json.clone(), "type")
@@ -481,49 +588,50 @@ pub fn update(mut s: State, move m: Msg, move ev: zrowui_ui.UiEvent, mut _desk: 
 pub fn ignore_system(mut _s: State, move _e: zrowui_host.SystemEvent, mut _d: zrowui_host.Desk, _jobs: zrowui_lane.LaneDesk<Job, Msg>) {
 }
 
-// ---------- worker thread: owns sweetest serve subprocess ----------
+// ---------- worker thread: owns kiwi serve subprocess ----------
 
 pub fn version_text() -> str { "0.0.3" }
 
-/// Resolves the sweetest binary shipped inside a macOS .app bundle from the executable path.
-pub fn bundled_sweetest_path(exe: str) -> str {
-    if exe.len() == 0u64 { return "sweetest".clone() }
+/// Resolves the kiwi binary shipped inside a macOS .app bundle from the executable path.
+pub fn bundled_kiwi_path(exe: str) -> str {
+    if exe.len() == 0u64 { return "kiwi".clone() }
     let slash = exe.len()
     let i = exe.len()
     while i > 0u64 {
         let idx = i - 1u64
         if exe.byte(idx) == 47u8 { slash = idx; i = 0u64 } else { i = idx }
     }
-    if slash >= exe.len() { return "sweetest".clone() }
+    if slash >= exe.len() { return "kiwi".clone() }
     let dir = exe[0u64..slash].clone()
     if dir.ends_with("/Contents/MacOS") {
         let contents = dir[0u64..dir.len() - 6u64].clone()
-        return "${contents}/Resources/bin/sweetest"
+        return "${contents}/Resources/bin/kiwi"
     }
-    "${dir}/sweetest"
+    "${dir}/kiwi"
 }
 
-fn sweetest_bin() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if std.sys.Env.var("SWEETEST_BIN") is .Some(b) { if b.len() > 0u64 { return b.clone() } }
+fn kiwi_bin() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if std.sys.Env.var("KIWI_BIN") is .Some(b) { if b.len() > 0u64 { return b.clone() } }
     let exe = try { std.sys.Process.self_path()? } catch { _ => "" }
     if exe.len() > 0u64 {
-        let p = bundled_sweetest_path(exe.clone())
+        let p = bundled_kiwi_path(exe.clone())
         let found = try { std.sys.Fs.exists(p.clone())? } catch { _ => false }
         if p.len() > 0u64 && found { return p }
     }
-    "sweetest".clone()
+    "kiwi".clone()
 }
 
-fn spawn_serve(bin: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
+fn spawn_serve(bin: str, cwd: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
     let cmd = std.sys.command(bin)
     std.sys.arg(mut cmd, "serve")
     std.sys.arg(mut cmd, "--stdio")
+    if cwd.len() > 0u64 { std.sys.in_dir(mut cmd, cwd.clone()) }
     let opts = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: false, detached: false }
     try { .Some(std.sys.spawn_io(cmd, opts)?) } catch { _ => .None }
 }
 
 fn blocking_call(bin: str, req: str) -> str needs { std.sys.Process } {
-    let child = spawn_serve(bin.clone())
+    let child = spawn_serve(bin.clone(), "")
     match child {
         .None => "{}".clone(),
         .Some(c) => {
@@ -565,7 +673,7 @@ fn blocking_call(bin: str, req: str) -> str needs { std.sys.Process } {
 
 fn initial_state() -> State needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     let st = empty_state()
-    let bin = sweetest_bin()
+    let bin = kiwi_bin()
     let r1 = blocking_call(bin.clone(), "{\"id\":1,\"method\":\"session.list\"}")
     st.sessions = parse_sessions(r1.clone())
     if st.sessions.len() > 0u64 {
@@ -582,14 +690,23 @@ fn initial_state() -> State needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     for m in st.models {
         if m.id == st.model { st.ctx_window = m.context }
     }
+    let pf = projects_file()
+    if pf.len() > 0u64 {
+        let txt = try { std.sys.Fs.read_text(pf)? } catch { _ => "" }
+        for ln in std.text.lines(txt) {
+            let p = trim_slash(std.text.trim(ln.clone()))
+            if p.len() > 0u64 { st.projects.push(ProjectRow { name: path_base(p.clone()), path: p.clone() }) }
+        }
+    }
     st.status = "ready".clone()
     st
 }
 
-fn beside(port: std.sync.Channel<zrowui_lane.LaneWorker<Job, Msg>>, bin: str) needs { std.sys.Process, std.sys.Clock, zrowui_lane.LoopWake } {
+fn beside(port: std.sync.Channel<zrowui_lane.LaneWorker<Job, Msg>>, bin: str, proj_file: str) needs { std.sys.Process, std.sys.Clock, zrowui_lane.LoopWake, std.sys.Fs } {
     let .Some(l) = zrowui_lane.LaneWorker.at(port) else { return }
     let next_id = 1u64
     let running = true
+    let cwd = ""
     while running {
         let got = l.next()
         match got {
@@ -607,16 +724,29 @@ fn beside(port: std.sync.Channel<zrowui_lane.LaneWorker<Job, Msg>>, bin: str) ne
                         "{\"id\":${std.text.show(rid)},\"method\":\"session.send\",\"session\":${json_escape(sid)},\"prompt\":${json_escape(prompt)},\"max_turns\":${std.text.show(mt)},\"model\":${json_escape(model)}}"
                     }
                     .Stop => "",
+                    .PickProject => {
+                        let p = pick_project_folder()
+                        l.answer(Msg.ProjectPicked(p.clone()))
+                        ""
+                    }
+                    .SaveProjects(body) => {
+                        save_projects_at(proj_file.clone(), body.clone())
+                        ""
+                    }
+                    .SetCwd(p) => {
+                        cwd = p.clone()
+                        ""
+                    }
                 }
                 if req.len() > 0u64 {
-                    let child = spawn_serve(bin.clone())
+                    let child = spawn_serve(bin.clone(), cwd.clone())
                     match child {
-                        .None => l.answer(Msg.WorkErr("无法启动 sweetest serve")),
+                        .None => l.answer(Msg.WorkErr("无法启动 kiwi serve")),
                         .Some(c) => {
                             let wrote = try { c.write_all(std.bytes.of_str("${req}\n").view_of())?; true } catch { _ => false }
                             if !wrote {
                                 c.abort()
-                                l.answer(Msg.WorkErr("写入 sweetest 失败"))
+                                l.answer(Msg.WorkErr("写入 kiwi 失败"))
                             } else {
                                 let acc = std.bytes.Bytes.new()
                                 let done = false
@@ -655,7 +785,7 @@ fn beside(port: std.sync.Channel<zrowui_lane.LaneWorker<Job, Msg>>, bin: str) ne
                                         if n == 0u64 && !done {
                                             let st = try { c.try_wait()? } catch { _ => .None }
                                             match st {
-                                                .Some(_) => { done = true; l.answer(Msg.WorkErr("sweetest 进程提前退出")) },
+                                                .Some(_) => { done = true; l.answer(Msg.WorkErr("kiwi 进程提前退出")) },
                                                 .None => (),
                                             }
                                         }
@@ -729,9 +859,10 @@ fn status_color(st: str) -> zrowui_core_tree.Color {
 }
 
 fn size_of(kind: str) -> f32 {
-    if kind == "output" || kind == "nested" { 12.0f32 }
-    else if kind == "hint" || kind == "meta" { 11.5f32 }
-    else { 13.0f32 }
+    if kind == "meta" { 12.0f32 }
+    else if kind == "output" || kind == "nested" { 13.0f32 }
+    else if kind == "hint" { 12.5f32 }
+    else { 16.0f32 }
 }
 
 fn content_color(kind: str) -> zrowui_core_tree.Color {
@@ -785,17 +916,17 @@ fn split_call(text: str) -> (str, str) {
 
 // Vertical rhythm between kinds of rows in the stream.
 fn pad_top_for(kind: str, prev: str, idx: u64) -> f32 {
-    if kind == "user" { if idx > 0u64 { 16.0f32 } else { 0.0f32 } }
+    if kind == "user" { if idx > 0u64 { 26.0f32 } else { 0.0f32 } }
     else if kind == "assistant" {
-        if prev == "tool" || prev == "tool_active" || prev == "nested" || prev == "output" || prev == "meta" || prev == "hint" || prev == "error" { 10.0f32 } else { 0.0f32 }
+        if prev == "tool" || prev == "tool_active" || prev == "nested" || prev == "output" || prev == "meta" || prev == "hint" || prev == "error" { 16.0f32 } else { 0.0f32 }
     }
     else if kind == "tool" || kind == "tool_active" {
-        if prev == "assistant" || prev == "user" || prev == "output" || prev == "nested" || prev == "hint" { 6.0f32 } else { 0.0f32 }
+        if prev == "assistant" || prev == "user" || prev == "output" || prev == "nested" || prev == "hint" { 12.0f32 } else { 0.0f32 }
     }
-    else if kind == "output" { if prev == "tool" || prev == "tool_active" || prev == "nested" { 3.0f32 } else { 0.0f32 } }
-    else if kind == "meta" { 12.0f32 }
-    else if kind == "hint" { 2.0f32 }
-    else if kind == "error" { 8.0f32 }
+    else if kind == "output" { if prev == "tool" || prev == "tool_active" || prev == "nested" { 4.0f32 } else { 0.0f32 } }
+    else if kind == "meta" { 20.0f32 }
+    else if kind == "hint" { 4.0f32 }
+    else if kind == "error" { 12.0f32 }
     else { 0.0f32 }
 }
 
@@ -811,8 +942,7 @@ fn line_view(ln: Line, idx: u64, fresh: bool, prev: str) -> zrowui_ui.View<Msg> 
         ).with_key("u-rail-${idx}")
         let body = zrowui_ui.box_view<Msg>(
             zrowui_ui.Style.new().flex_row().flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)
-                .padding_xy(12.0f32, 8.0f32).border_radius(8.0f32)
-                .background_color(zrowui_ui.rgba(32u8, 31u8, 28u8, 14u8)),
+                .padding_xy(10.0f32, 4.0f32),
             [zrowui_ui.text<Msg>(ln.text.clone(), zrowui_ui.Style.new().mono().font_size(sz).color(c_ink()).flex_grow(1.0f32).flex_basis(0.0f32).min_width(0.0f32)).with_key("t-${idx}").with_test_id("line-${idx}")],
         ).with_key("u-body-${idx}")
         let card = zrowui_ui.row<Msg>(
@@ -937,6 +1067,20 @@ fn icon_btn(glyph: str, move msg: Msg, id: str, round: bool) -> zrowui_ui.View<M
         .with_press_transition(zrowui_engine.Transition.none(), m_out(180u16))
 }
 
+// Compact row action: bare glyph, soft disc on hover.
+fn mini_btn(glyph: str, move msg: Msg, id: str) -> zrowui_ui.View<Msg> {
+    let look = zrowui_ui.Style.new()
+        .flex_row().align_items(.Center).justify_content(.Center).size(20.0f32, 20.0f32).flex_shrink(0.0f32)
+        .border_radius(10.0f32)
+        .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
+        .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(32u8, 31u8, 28u8, 22u8)))
+        .pressed(zrowui_ui.StateOverride.empty().alpha(0.8f32).bg(zrowui_ui.rgba(32u8, 31u8, 28u8, 34u8)))
+    zrowui_ui.box_view<Msg>(look, [
+        zrowui_ui.text<Msg>(glyph, zrowui_ui.Style.new().font_size(11.0f32).color(c_ink2())),
+    ]).with_test_id(id).on_click(msg)
+        .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
+}
+
 fn send_button(s: State) -> zrowui_ui.View<Msg> {
     if s.running {
         glass_pill("■ 停止", .Stop, "stop", zrowui_ui.rgba(242u8, 220u8, 212u8, 225u8), zrowui_ui.hex(0x7E4335u32))
@@ -1009,12 +1153,40 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
     // and never move when the sidebar collapses, like Gexi.
     let top_icons_kids: Vec<zrowui_ui.View<Msg>> = []
     top_icons_kids.push(icon_btn("◧", .ToggleSide, "toggle-side", false).with_key("ib-side"))
-    top_icons_kids.push(icon_btn("＋", .NewSession, "new-session", false).with_key("ib-new"))
+    top_icons_kids.push(icon_btn("＋", .AddProject, "add-project", false).with_key("ib-add"))
     let top_icons = zrowui_ui.row<Msg>(
         zrowui_ui.Style.new().flex_row().align_items(.Center).gap(4.0f32)
-            .position(.Absolute).left(78.0f32).top(4.0f32).z_index(40),
+            .position(.Absolute).left(78.0f32).top(5.0f32).z_index(40),
         move top_icons_kids,
     ).with_key("top-icons")
+    if s.projects.len() > 0u64 {
+        side_rows.push(zrowui_ui.text<Msg>("项目", zrowui_ui.Style.new().font_size(11.0f32).color(c_muted()).letter_spacing(0.4f32)).with_key("proj-label"))
+        for i in 0u64..s.projects.len() {
+            let pr = s.projects[i].clone()
+            let hovered = s.hover_project == pr.path
+            let active = s.active_project == pr.path
+            let pk: Vec<zrowui_ui.View<Msg>> = []
+            pk.push(zrowui_ui.text<Msg>("▸", zrowui_ui.Style.new().font_size(11.0f32).color(c_muted()).flex_shrink(0.0f32)))
+            let name_style = if active {
+                zrowui_ui.Style.new().font_size(if narrow { 12.0f32 } else { 13.0f32 }).color(c_ink()).max_lines(1u32).ellipsis().flex_grow(1.0f32).min_width(0.0f32)
+            } else {
+                zrowui_ui.Style.new().font_size(if narrow { 12.0f32 } else { 13.0f32 }).color(c_ink2()).max_lines(1u32).ellipsis().flex_grow(1.0f32).min_width(0.0f32)
+            }
+            pk.push(zrowui_ui.text<Msg>(pr.name.clone(), name_style).with_key("pn-${i}"))
+            if hovered {
+                pk.push(mini_btn("＋", .NewSessionInProject(pr.path.clone()), "project-new-${i}").with_key("pnew-${i}"))
+                pk.push(mini_btn("×", .CloseProject(pr.path.clone()), "project-close-${i}").with_key("pclose-${i}"))
+            }
+            let pstyle = zrowui_ui.Style.new().flex_row().align_items(.Center).gap(8.0f32).padding_xy(9.0f32, 7.0f32).border_radius(10.0f32)
+                .background_color(if active { zrowui_ui.rgba(255u8, 255u8, 255u8, 196u8) } else if hovered { zrowui_ui.rgba(255u8, 255u8, 255u8, 150u8) } else { zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8) })
+            let prow = zrowui_ui.row<Msg>(pstyle, pk).with_key("proj-${i}").with_test_id("project-${i}")
+                .on_click(.SelectProject(pr.path.clone()))
+                .on_hover(.HoverProject(pr.path.clone())).on_hover_end(.UnhoverProject(pr.path.clone()))
+                .with_transition(m_snap().only(zrowui_engine.MOTION_LOOK))
+            side_rows.push(prow)
+        }
+        side_rows.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(1.0f32, 4.0f32), []).with_key("gap-proj-sess"))
+    }
     if s.sessions.len() > 0u64 {
         side_rows.push(zrowui_ui.text<Msg>("会话", zrowui_ui.Style.new().font_size(11.0f32).color(c_muted()).letter_spacing(0.4f32)).with_key("sess-label"))
         side_rows.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(1.0f32, 2.0f32), []).with_key("gap-label-list"))
@@ -1089,24 +1261,8 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
             .background_color(zrowui_ui.hex(0xFAF9F6u32)),
         [side_list, side_bottom],
     )
-    // --- main panel: header (title + repo), sweetest stream, fx-style composer ---
-    let title = current_title(s.clone())
+    // --- main panel: header (repo only), kiwi stream, fx-style composer ---
     let header_parts: Vec<zrowui_ui.View<Msg>> = []
-    let title_chip = zrowui_ui.box_view<Msg>(
-        zrowui_ui.Style.new().flex_row().align_items(.Center).padding_xy(8.0f32, 3.0f32).border_radius(8.0f32)
-            .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 176u8)).backdrop_blur(18.0f32).backdrop_saturate(1.4f32)
-            .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 228u8))
-            .shadow(0.0f32, 1.0f32, 1.5f32, 0.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 150u8))
-            .shadow(0.0f32, 1.0f32, 5.0f32, 0.0f32, zrowui_ui.rgba(60u8, 56u8, 48u8, 22u8)),
-        [zrowui_ui.text<Msg>(title, zrowui_ui.Style.new().font_size(11.5f32).color(c_ink())).with_test_id("current-session")],
-    ).with_background_gradient([0.0f32, 0.0f32], [0.0f32, 1.0f32], [
-        zrowui_ui.GradientStop.at(zrowui_ui.rgba(255u8, 255u8, 255u8, 232u8), 0.0f32),
-        zrowui_ui.GradientStop.at(zrowui_ui.rgba(255u8, 255u8, 255u8, 176u8), 0.55f32),
-        zrowui_ui.GradientStop.at(zrowui_ui.rgba(255u8, 255u8, 255u8, 148u8), 1.0f32),
-    ])
-    if title != "新会话" {
-        header_parts.push(title_chip)
-    }
     if s.repo.len() > 0u64 {
         header_parts.push(zrowui_ui.text<Msg>("git · ${s.repo}", zrowui_ui.Style.new().font_size(11.0f32).color(c_muted())).with_test_id("repo"))
     }
@@ -1131,7 +1287,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         // A full-height column that packs short transcripts against the composer.
         let list_style = zrowui_ui.Style.new().flex_col().flex_grow(1.0f32).min_height_pct(100.0f32)
             .justify_content(.End)
-            .padding_top(28.0f32).padding_bottom(16.0f32).gap(3.0f32)
+            .padding_top(28.0f32).padding_bottom(16.0f32).gap(4.0f32)
         let list = zrowui_ui.col<Msg>(list_style, move rows).with_key("log-list")
         let scroll = zrowui_ui.scroll_area<Msg>(area_style, [list]).with_id("log").follow_end()
         // Opaque-to-transparent top veil: a scrolled row is never cut mid-glyph under the header.
@@ -1153,7 +1309,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         .flex_grow(1.0f32).min_height(22.0f32)
         .background_color(zrowui_ui.transparent())
         .color(c_ink()).font_size(13.0f32)
-    let field = zrowui_ui.text_field<Msg>("composer", s.input.clone(), "\u{2003}问 sweetest 关于这个代码库…", field_style)
+    let field = zrowui_ui.text_field<Msg>("composer", s.input.clone(), "\u{2003}问 kiwi 关于这个代码库…", field_style)
         .on_change(.Input)
         .on_submit(.Send)
         .placeholder_color(c_placeholder())
@@ -1335,14 +1491,15 @@ pub fn main() -> u8 {
         std.tasks.PoolTasks,
     } {
         let start = initial_state()
-        let bin = sweetest_bin()
+        let bin = kiwi_bin()
         let window = app_config("Candy", 1080u32, 720u32)
         window.clear_color = zrowui_ui.hex(0xFAF9F6u32)
         window.capture_readable = false
         let jobs: zrowui_lane.Lane<Job, Msg> = zrowui_lane.Lane.new()
         let port = jobs.port
+        let proj_file = projects_file()
         scope {
-            let worker = fork { beside(port, bin.clone()) }
+            let worker = fork { beside(port, bin.clone(), proj_file.clone()) }
             let _ = zrowui_ui.run_app_jobs<State, Msg, Job>(window, start, view, update, ignore_system, jobs)
             worker.join_ok()
         }
