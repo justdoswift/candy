@@ -22,6 +22,8 @@ struct MainPanel: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     ComposerView(store: store, narrow: narrow)
+                        .frame(maxWidth: 840)
+                        .frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, narrow ? 16 : 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

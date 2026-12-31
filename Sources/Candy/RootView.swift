@@ -23,7 +23,7 @@ struct RootView: View {
 
             TopChrome(store: store)
                 .padding(.leading, 78)
-                .padding(.top, 3)
+                .padding(.top, 8)
 
             if store.state.settingsOpen {
                 SettingsOverlay(store: store)
@@ -74,7 +74,7 @@ struct WindowConfigurator: NSViewRepresentable {
         }
 
         private func align(_ w: NSWindow) {
-            let centerFromTop: CGFloat = 16
+            let centerFromTop: CGFloat = 21
             for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let button = w.standardWindowButton(type) else { continue }
                 let inWindow = button.convert(button.bounds, to: nil)

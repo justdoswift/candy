@@ -86,9 +86,15 @@ enum SnapshotRunner {
         let client = KiwiClient(binary: "/usr/bin/false")
         let store = AppStore(client: client)
         store.state = state
+        func argValue(_ name: String) -> CGFloat? {
+            guard let i = CommandLine.arguments.firstIndex(of: name), i + 1 < CommandLine.arguments.count else { return nil }
+            return CGFloat(Double(CommandLine.arguments[i + 1]) ?? 0)
+        }
+        let width = argValue("--width") ?? 1080
+        let height = argValue("--height") ?? 720
         SnapshotContext.isRendering = true
         let view = RootView(store: store)
-            .frame(width: 1080, height: 720)
+            .frame(width: width, height: height)
             .environment(\.colorScheme, .light)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
