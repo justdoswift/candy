@@ -131,6 +131,12 @@ enum SnapshotRunner {
             SnapshotContext.debugTooltip = ("选择模型", CGRect(x: 264, y: 662, width: 176.5, height: 24))
         case "menu":
             s.modelMenu = true
+        case "scrolled":
+            s.autoScroll = false
+            s.lines = [
+                Line(kind: .user, marker: "❯", text: "介绍一下这个项目"),
+                Line(kind: .assistant, marker: " ", text: "好的，Candy 是一个基于 SwiftUI 的桌面客户端。"),
+            ]
         case "attach":
             s.attachments = [Attachment.make(path: "/tmp/screenshot.png"), Attachment.make(path: "/tmp/notes.md")]
             s.todos = [

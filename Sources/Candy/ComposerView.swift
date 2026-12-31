@@ -22,28 +22,27 @@ struct ComposerView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
             }
             if !store.state.autoScroll && !store.state.lines.isEmpty {
+                // Centered floating disc pinned above the composer while the
+                // transcript is scrolled away from the bottom.
                 HStack {
-                    Spacer()
+                    Spacer(minLength: 0)
                     Button {
                         store.state.autoScroll = true
                         store.state.scrollTick += 1
                     } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.down.to.line")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text("回到底部")
-                                .font(.system(size: 11.5, weight: .medium))
-                        }
-                        .foregroundStyle(Theme.ink)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .modifier(GlassPill(radius: 13))
-                        .contentShape(Capsule())
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                            .frame(width: 28, height: 28)
+                            .modifier(GlassPill(radius: 14))
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .fastTooltip("回到底部并恢复自动滚动")
+                    Spacer(minLength: 0)
                 }
-                .padding(.bottom, 6)
-                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomTrailing)))
+                .padding(.bottom, 8)
+                .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
             }
             if !store.state.todos.isEmpty {
                 TodoPanel(todos: store.state.todos)
