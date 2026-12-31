@@ -259,7 +259,8 @@ public final class AppStore: ObservableObject {
             state.pending = .send
             let sid = state.current
             let c = sessionClient(sid)
-            let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: payload.prompt, maxTurns: 12, model: state.model, images: payload.images)
+            // 0 = unlimited turns (kiwi guards by time budget, like Sweet).
+            let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: payload.prompt, maxTurns: 0, model: state.model, images: payload.images)
             let box = self
             Task.detached { await box.runSession(req, session: sid, client: c) }
         }
@@ -655,7 +656,7 @@ public final class AppStore: ObservableObject {
         }
         let model = pendingNewModel.isEmpty ? state.model : pendingNewModel
         let c = sessionClient(sid)
-        let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: q, maxTurns: 12, model: model, images: imgs)
+        let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: q, maxTurns: 0, model: model, images: imgs)
         let box = self
         Task.detached { await box.runSession(req, session: sid, client: c) }
     }

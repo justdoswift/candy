@@ -2,6 +2,7 @@
 
 ## 0.0.7
 
+- 修复长任务执行十几轮后被截停：`session.send` 不再写死 `max_turns: 12`，改为 `0`（不限制轮次，由 kiwi 时间预算兜底，与 Sweet 一致）。
 - 内置 kiwi 升级到 0.0.10：新增浏览器自动化（ego_browser）与 macOS 电脑操作（cua-driver，截图自动附给模型）、子代理角色（quick / worker / reviewer / oracle）与最多 3 个并行子代理 fan-out，以及上下文管理（/compact、/autocompact、/tree、/fork、/name）。
 - 内置 kiwi 版本号显示改为读取打包时写入的 .kiwi-version（现为 kiwi 0.0.10）。
 
