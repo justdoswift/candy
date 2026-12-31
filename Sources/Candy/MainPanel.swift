@@ -14,7 +14,8 @@ struct MainPanel: View {
             let narrow = geo.size.width < 620
             VStack(spacing: 0) {
                 header(narrow: narrow)
-                    .padding(.horizontal, narrow ? 12 : 16)
+                    .padding(.top, 5)
+                    .padding(.horizontal, narrow ? 17 : 21)
                 VStack(spacing: 0) {
                     TranscriptView(store: store)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -22,8 +23,8 @@ struct MainPanel: View {
                     ComposerView(store: store, narrow: narrow)
                 }
                 .padding(.horizontal, narrow ? 16 : 24)
-                .frame(maxWidth: 840)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: 840, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
