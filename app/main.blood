@@ -1056,13 +1056,13 @@ fn glass_pill(label: str, move msg: Msg, id: str, tint: zrowui_core_tree.Color, 
 // Small circular icon button: bare by default, a soft frosted disc only while hovered or pressed.
 fn icon_btn(glyph: str, move msg: Msg, id: str, round: bool) -> zrowui_ui.View<Msg> {
     let look = zrowui_ui.Style.new()
-        .flex_row().align_items(.Center).justify_content(.Center).size(24.0f32, 24.0f32).flex_shrink(0.0f32)
-        .border_radius(12.0f32)
+        .flex_row().align_items(.Center).justify_content(.Center).size(26.0f32, 26.0f32).flex_shrink(0.0f32)
+        .border_radius(13.0f32)
         .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
         .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 190u8)))
         .pressed(zrowui_ui.StateOverride.empty().alpha(0.85f32).bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 150u8)))
     zrowui_ui.box_view<Msg>(look, [
-        zrowui_ui.text<Msg>(glyph, zrowui_ui.Style.new().font_size(12.0f32).color(c_ink2())),
+        zrowui_ui.text<Msg>(glyph, zrowui_ui.Style.new().font_size(17.0f32).color(c_ink2())),
     ]).with_test_id(id).on_click(msg)
         .with_press_transition(zrowui_engine.Transition.none(), m_out(180u16))
 }
@@ -1070,13 +1070,13 @@ fn icon_btn(glyph: str, move msg: Msg, id: str, round: bool) -> zrowui_ui.View<M
 // Compact row action: bare glyph, soft disc on hover.
 fn mini_btn(glyph: str, move msg: Msg, id: str) -> zrowui_ui.View<Msg> {
     let look = zrowui_ui.Style.new()
-        .flex_row().align_items(.Center).justify_content(.Center).size(20.0f32, 20.0f32).flex_shrink(0.0f32)
-        .border_radius(10.0f32)
+        .flex_row().align_items(.Center).justify_content(.Center).size(24.0f32, 24.0f32).flex_shrink(0.0f32)
+        .border_radius(12.0f32)
         .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
         .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(32u8, 31u8, 28u8, 22u8)))
         .pressed(zrowui_ui.StateOverride.empty().alpha(0.8f32).bg(zrowui_ui.rgba(32u8, 31u8, 28u8, 34u8)))
     zrowui_ui.box_view<Msg>(look, [
-        zrowui_ui.text<Msg>(glyph, zrowui_ui.Style.new().font_size(11.0f32).color(c_ink2())),
+        zrowui_ui.text<Msg>(glyph, zrowui_ui.Style.new().font_size(15.0f32).color(c_ink2())),
     ]).with_test_id(id).on_click(msg)
         .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
 }
@@ -1156,17 +1156,16 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
     top_icons_kids.push(icon_btn("＋", .AddProject, "add-project", false).with_key("ib-add"))
     let top_icons = zrowui_ui.row<Msg>(
         zrowui_ui.Style.new().flex_row().align_items(.Center).gap(4.0f32)
-            .position(.Absolute).left(78.0f32).top(5.0f32).z_index(40),
+            .position(.Absolute).left(78.0f32).top(4.0f32).z_index(40),
         move top_icons_kids,
     ).with_key("top-icons")
     if s.projects.len() > 0u64 {
-        side_rows.push(zrowui_ui.text<Msg>("项目", zrowui_ui.Style.new().font_size(11.0f32).color(c_muted()).letter_spacing(0.4f32)).with_key("proj-label"))
         for i in 0u64..s.projects.len() {
             let pr = s.projects[i].clone()
             let hovered = s.hover_project == pr.path
             let active = s.active_project == pr.path
             let pk: Vec<zrowui_ui.View<Msg>> = []
-            pk.push(zrowui_ui.text<Msg>("▸", zrowui_ui.Style.new().font_size(11.0f32).color(c_muted()).flex_shrink(0.0f32)))
+            pk.push(zrowui_ui.text<Msg>("▸", zrowui_ui.Style.new().font_size(13.0f32).color(c_muted()).flex_shrink(0.0f32)))
             let name_style = if active {
                 zrowui_ui.Style.new().font_size(if narrow { 12.0f32 } else { 13.0f32 }).color(c_ink()).max_lines(1u32).ellipsis().flex_grow(1.0f32).min_width(0.0f32)
             } else {
@@ -1187,9 +1186,8 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         }
         side_rows.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(1.0f32, 4.0f32), []).with_key("gap-proj-sess"))
     }
-    if s.sessions.len() > 0u64 {
-        side_rows.push(zrowui_ui.text<Msg>("会话", zrowui_ui.Style.new().font_size(11.0f32).color(c_muted()).letter_spacing(0.4f32)).with_key("sess-label"))
-        side_rows.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(1.0f32, 2.0f32), []).with_key("gap-label-list"))
+    if s.sessions.len() > 0u64 && s.projects.len() > 0u64 {
+        side_rows.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(1.0f32, 2.0f32), []).with_key("gap-proj-sess2"))
     }
     for i in 0u64..s.sessions.len() {
         let row = s.sessions[i].clone()
@@ -1209,7 +1207,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
             zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).size(22.0f32, 22.0f32).border_radius(7.0f32).flex_shrink(0.0f32)
                 .background_color(tile_bg).backdrop_blur(10.0f32).backdrop_saturate(1.3f32).border(1.0f32, tile_edge)
                 .shadow(0.0f32, 1.0f32, 3.0f32, 0.0f32, zrowui_ui.rgba(60u8, 56u8, 48u8, 22u8)),
-            [zrowui_ui.text<Msg>("❯_", zrowui_ui.Style.new().mono().font_size(9.0f32).color(tile_ink))],
+            [zrowui_ui.text<Msg>("❯_", zrowui_ui.Style.new().mono().font_size(11.0f32).color(tile_ink))],
         )
         let row_style = if selected {
             zrowui_ui.Style.new().flex_row().align_items(.Center).gap(10.0f32).padding_xy(9.0f32, 7.0f32)
@@ -1320,7 +1318,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
             .pressed(zrowui_ui.StateOverride.empty().alpha(0.8f32)),
         [
             zrowui_ui.text<Msg>(model_label, zrowui_ui.Style.new().font_size(foot_font).color(c_muted()).no_wrap()),
-            zrowui_ui.text<Msg>("▾", zrowui_ui.Style.new().font_size(10.0f32).color(c_muted()).no_wrap()),
+            zrowui_ui.text<Msg>("▾", zrowui_ui.Style.new().font_size(12.0f32).color(c_muted()).no_wrap()),
         ],
     ).with_test_id("model-select").on_click(.ToggleModel)
         .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
@@ -1328,7 +1326,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).size(24.0f32, 24.0f32).flex_shrink(0.0f32).border_radius(6.0f32)
             .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
             .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 18u8))),
-        [zrowui_ui.text<Msg>("ⓘ", zrowui_ui.Style.new().font_size(13.5f32).color(c_muted()).no_wrap())],
+        [zrowui_ui.text<Msg>("ⓘ", zrowui_ui.Style.new().font_size(16.0f32).color(c_muted()).no_wrap())],
     ).with_key("composer-info")
     // Context ring gauge (track circle; fills with the accent once a turn has reported usage).
     let gauge_color = if s.ctx_window > 0u64 && s.ctx_tokens * 100u64 >= s.ctx_window * 70u64 { c_warn() } else if s.ctx_tokens > 0u64 { c_accent() } else { zrowui_ui.rgba(23u8, 23u8, 26u8, 36u8) }
@@ -1339,7 +1337,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
     let speed_ink = if s.speed_tps > 0u64 { c_accent() } else { c_muted() }
     let speed_badge = zrowui_ui.box_view<Msg>(
         zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).height(24.0f32).padding_xy(2.0f32, 0.0f32).border_radius(6.0f32),
-        [zrowui_ui.text<Msg>("◔", zrowui_ui.Style.new().font_size(14.0f32).color(speed_ink).no_wrap())],
+        [zrowui_ui.text<Msg>("◔", zrowui_ui.Style.new().font_size(17.0f32).color(speed_ink).no_wrap())],
     ).with_key("speed-badge")
     let stats = zrowui_ui.row<Msg>(
         zrowui_ui.Style.new().flex_row().align_items(.Center).gap(4.0f32),
@@ -1353,7 +1351,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
                 .border(1.0f32, c_hair())
                 .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(31u8, 30u8, 28u8, 34u8)))
                 .pressed(zrowui_ui.StateOverride.empty().alpha(0.85f32)),
-            [zrowui_ui.text<Msg>("■", zrowui_ui.Style.new().font_size(12.0f32).color(c_ink()).no_wrap())],
+            [zrowui_ui.text<Msg>("■", zrowui_ui.Style.new().font_size(14.0f32).color(c_ink()).no_wrap())],
         ).with_key("send-circle").with_test_id("stop").on_click(.Stop)
             .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
     } else if sending_ready {
@@ -1362,7 +1360,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
                 .background_color(c_accent())
                 .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.hex(0x8C7B61u32)))
                 .pressed(zrowui_ui.StateOverride.empty().alpha(0.85f32)),
-            [zrowui_ui.text<Msg>("↑", zrowui_ui.Style.new().font_size(16.0f32).color(zrowui_ui.hex(0xFFFFFFu32)).no_wrap())],
+            [zrowui_ui.text<Msg>("↑", zrowui_ui.Style.new().font_size(18.0f32).color(zrowui_ui.hex(0xFFFFFFu32)).no_wrap())],
         ).with_key("send-circle").with_test_id("send").on_click(.Send)
             .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
     } else {
@@ -1370,7 +1368,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
             zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).size(32.0f32, 32.0f32).flex_shrink(0.0f32).border_radius(16.0f32)
                 .background_color(zrowui_ui.rgba(31u8, 30u8, 28u8, 15u8))
                 .border(1.0f32, zrowui_ui.transparent()),
-            [zrowui_ui.text<Msg>("↑", zrowui_ui.Style.new().font_size(16.0f32).color(zrowui_ui.rgba(95u8, 95u8, 102u8, 150u8)).no_wrap())],
+            [zrowui_ui.text<Msg>("↑", zrowui_ui.Style.new().font_size(18.0f32).color(zrowui_ui.rgba(95u8, 95u8, 102u8, 150u8)).no_wrap())],
         ).with_key("send-circle").with_test_id("send").on_click(.Send)
             .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
     }
