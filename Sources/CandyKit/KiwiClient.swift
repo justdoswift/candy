@@ -118,6 +118,11 @@ public final class KiwiClient: @unchecked Sendable {
         return "kiwi 0.0.9"
     }
 
+    /// Terminates the process (used for short-lived control-plane clients).
+    public func shutdown() {
+        terminateProcess()
+    }
+
     /// PID of the live kiwi process, if any.
     public var pid: Int32? {
         lock.lock(); defer { lock.unlock() }

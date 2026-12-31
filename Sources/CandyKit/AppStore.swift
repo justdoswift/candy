@@ -145,9 +145,9 @@ public final class AppStore: ObservableObject {
             state.repo = TextUtil.pathBase(workdir)
             state.branch = GitBranch.current(cwd: workdir)
         }
-        let r1 = await client.call(Wire.requestList(id: 1))
-        let r3 = await client.call(Wire.encode(["id": 3, "method": "workspace"]), workdir: workdir)
-        let r4 = await client.call(Wire.encode(["id": 4, "method": "models"]))
+        let r1 = await controlCall(Wire.requestList(id: 1))
+        let r3 = await controlCall(Wire.encode(["id": 3, "method": "workspace"]), workdir: workdir)
+        let r4 = await controlCall(Wire.encode(["id": 4, "method": "models"]))
         if let obj = Wire.parse(r1) { state.sessions = Wire.sessions(fromResponse: obj) }
         state.sessions = mergeLocalSessions(rows: state.sessions)
         if let obj = Wire.parse(r3) {
@@ -171,7 +171,10 @@ public final class AppStore: ObservableObject {
             }
             if let m = state.models.first(where: { $0.id == state.model }) { state.ctxWindow = m.context }
         }
-        if let first = state.sessions.first {
+        // Only an active session may become the visible one: kiwi's session.list
+        // also returns archived/idle sessions (and may list them first).
+        let active = state.sessions.filter { state.place(of: $0.id) == .active }
+        if let first = active.first {
             state.current = first.id
             applyProject(for: first.id)
             let sc = sessionClient(first.id)
@@ -334,7 +337,6 @@ public final class AppStore: ObservableObject {
         for (sid, c) in sessionClients {
             if let p = c.pid { out[p] = title(for: sid) }
         }
-        if let p = client.pid { out[p] = "控制" }
         return out
     }
 
@@ -388,6 +390,8 @@ public final class AppStore: ObservableObject {
             state.current = ""
             state.runtimes.removeValue(forKey: id)
         }
+        sessionClients[id]?.shutdown()
+        sessionClients.removeValue(forKey: id)
         state.idleExpanded = true
         saveMeta()
     }
@@ -402,6 +406,8 @@ public final class AppStore: ObservableObject {
             state.current = ""
             state.runtimes.removeValue(forKey: id)
         }
+        sessionClients[id]?.shutdown()
+        sessionClients.removeValue(forKey: id)
         saveMeta()
     }
 
@@ -482,8 +488,21 @@ public final class AppStore: ObservableObject {
         ProjectStore.save(state.projects, file: TextUtil.projectsFile(env: env))
     }
 
-    /// Control-plane requests (list / new / load) share one kiwi process.
+    /// Short-lived kiwi process for a control-plane request (list / new /
+    /// workspace / models). Spawning costs a few milliseconds and the process is
+    /// gone right after, so no idle control process shows up in the resource panel.
+    private func controlCall(_ request: String, workdir: String = "") async -> String {
+        let c = KiwiClient(binary: client.binary, env: client.env, versionLabel: client.versionLabel)
+        c.cwd = workdir.isEmpty ? client.cwd : workdir
+        let lines = await c.sendStreaming(request) { _ in }
+        c.shutdown()
+        return lines.last ?? ""
+    }
+
+    /// Control-plane requests (list / new) run on a short-lived process.
     private func run(_ request: String) async {
+        let c = KiwiClient(binary: client.binary, env: client.env, versionLabel: client.versionLabel)
+        c.cwd = client.cwd
         let buffer = LineBuffer()
         let flusher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -493,11 +512,12 @@ public final class AppStore: ObservableObject {
                 for raw in lines { self.handleLine(raw) }
             }
         }
-        _ = await client.sendStreaming(request) { raw in
+        _ = await c.sendStreaming(request) { raw in
             buffer.append(raw)
         }
         flusher.cancel()
         for raw in buffer.drain() { handleLine(raw) }
+        c.shutdown()
     }
 
     /// A session run on its own kiwi process, so runs in different sessions
