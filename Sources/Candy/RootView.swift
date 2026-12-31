@@ -62,9 +62,6 @@ struct RootView: View {
         .environmentObject(tooltip)
         .environmentObject(themes)
         .animation(.easeOut(duration: 0.2), value: store.state.sideCollapsed)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            store.clearUnreadForCurrent()
-        }
         .onKeyPress(.escape) {
             if store.state.modelMenu {
                 store.state.modelMenu = false

@@ -176,7 +176,26 @@ struct ComposerView: View {
         guard text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") else { return [] }
         if SlashCommands.parse(text) != nil { return [] }
         let q = String(text.dropFirst()).lowercased()
-        return Self.slashCommands.filter { $0.name.hasPrefix(q) }
+        var out = Self.slashCommands.filter { $0.name.hasPrefix(q) }
+        // Skills appear as /skill:<name> entries; typing "/" alone keeps the
+        // palette compact, any prefix (e.g. /bo or /skill:bo) lists matches.
+        if !q.isEmpty {
+            let sq = q.hasPrefix("skill:") ? String(q.dropFirst(6)) : q
+            let matched = store.state.skills.filter { sk in
+                let n = sk.name.lowercased()
+                if sq.isEmpty { return q.hasPrefix("skill:") }
+                return n.hasPrefix(sq) || n.contains(sq)
+            }.sorted { a, b in
+                let ap = a.name.lowercased().hasPrefix(sq)
+                let bp = b.name.lowercased().hasPrefix(sq)
+                if ap != bp { return ap }
+                return a.name < b.name
+            }.prefix(8)
+            for sk in matched {
+                out.append((name: "skill:\(sk.name)", hint: "", desc: TextUtil.clipPreview(sk.description, max: 70)))
+            }
+        }
+        return out
     }
 
     private var slashPalette: some View {
@@ -184,6 +203,7 @@ struct ComposerView: View {
             ForEach(Array(slashMatches.enumerated()), id: \.offset) { _, c in
                 Button {
                     if c.name == "skill:" { store.state.input = "/skill:" }
+                    else if c.name.hasPrefix("skill:") { store.state.input = "/" + c.name + " " }
                     else { store.state.input = "/" + c.name + (c.hint.isEmpty ? "" : " ") }
                     focused = true
                 } label: {
@@ -751,7 +771,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.16"
+    static let version = "0.0.17"
 }
 
 /// Accepts files dragged onto the composer; skipped in offscreen snapshots

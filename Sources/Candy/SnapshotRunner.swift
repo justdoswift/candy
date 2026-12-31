@@ -95,6 +95,13 @@ enum SnapshotRunner {
             s.runtimes["s-1"] = rt
         case "slashspan":
             s.input = "/thinking "
+        case "slashskill":
+            s.input = "/bo"
+            s.skills = [
+                SkillRow(name: "bosskill", description: "发票/乐享智税（博思）工作的默认入口，动手前先加载。"),
+                SkillRow(name: "browseros-neo", description: "Dedicated browser for agents."),
+                SkillRow(name: "other", description: "Unrelated skill."),
+            ]
         case "streaming":
             s.running = true
             s.status = .running

@@ -162,4 +162,103 @@ final class SlashTests: XCTestCase {
         _ = await waitUntil { !store.state.running }
         client.shutdown()
     }
+
+    @MainActor
+    func testBackgroundFinishMarksUnreadAndClearsOnOpen() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-unread-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stub = dir.appendingPathComponent("stub-kiwi")
+        let py = [
+            "import sys, json, time",
+            "print(json.dumps({\"type\":\"ready\",\"version\":\"0.0.14\"}), flush=True)",
+            "for line in sys.stdin:",
+            "    req = json.loads(line)",
+            "    mid = req.get(\"id\", 0)",
+            "    m = req.get(\"method\", \"\")",
+            "    if m == \"session.send\":",
+            "        time.sleep(0.3)",
+            "        print(json.dumps({\"type\":\"response\",\"id\":mid,\"ok\":True,\"result\":{\"session\":req.get(\"session\",\"\"),\"text\":\"done\"}}), flush=True)",
+            "        continue",
+            "    if m == \"session.load\":",
+            "        print(json.dumps({\"type\":\"response\",\"id\":mid,\"ok\":True,\"result\":{\"session\":req.get(\"session\",\"\"),\"messages\":[]}}), flush=True)",
+            "        continue",
+            "    print(json.dumps({\"type\":\"response\",\"id\":mid,\"ok\":True,\"result\":{}}), flush=True)",
+        ].joined(separator: "\n")
+        try ("#!/usr/bin/env python3\n" + py).write(to: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        let client = KiwiClient(binary: stub.path, env: ProcessInfo.processInfo.environment)
+        let store = AppStore(client: client, env: ["CANDY_HOME": dir.path])
+        store.state.current = "s1"
+        store.state.model = "m"
+        store.state.sessions = [SessionRow(id: "s1", title: "One", messages: 0), SessionRow(id: "s2", title: "Two", messages: 0)]
+        var counts: [Int] = []
+        store.onUnreadChanged = { counts.append($0) }
+        store.state.input = "hello"
+        store.send()
+        store.state.current = "s2"
+        let marked = await waitUntil(3) { store.state.unread.contains("s1") }
+        XCTAssertTrue(marked, "unread=\(store.state.unread) counts=\(counts) running=\(store.state.running)")
+        XCTAssertEqual(counts, [1])
+        store.open("s1")
+        XCTAssertFalse(store.state.unread.contains("s1"))
+        XCTAssertEqual(counts, [1, 0])
+        client.shutdown()
+    }
+
+    @MainActor
+    func testAutocompactTriggersAfterRunWhenThresholdReached() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-auto-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stub = dir.appendingPathComponent("stub-kiwi")
+        let py = [
+            "import sys, json",
+            "print(json.dumps({\"type\":\"ready\",\"version\":\"0.0.14\"}), flush=True)",
+            "for line in sys.stdin:",
+            "    req = json.loads(line)",
+            "    mid = req.get(\"id\", 0)",
+            "    m = req.get(\"method\", \"\")",
+            "    if m == \"session.send\":",
+            "        sid = req.get(\"session\", \"\")",
+            "        print(json.dumps({\"type\":\"text.delta\",\"text\":\"ok\"}), flush=True)",
+            "        print(json.dumps({\"type\":\"turn.end\",\"turn\":1,\"depth\":0,\"prompt_tokens\":600000,\"completion_tokens\":100,\"duration_ms\":500,\"ttft_ms\":100,\"reasoning_tokens\":0,\"first_reason_ms\":0,\"first_text_ms\":0,\"flow_ms\":0}), flush=True)",
+            "        print(json.dumps({\"type\":\"run.end\",\"turns\":1,\"elapsed_ms\":500,\"prompt_tokens\":600000,\"completion_tokens\":100,\"tool_calls\":0,\"error\":\"\"}), flush=True)",
+            "        print(json.dumps({\"type\":\"response\",\"id\":mid,\"ok\":True,\"result\":{\"session\":sid,\"text\":\"ok\"}}), flush=True)",
+            "        continue",
+            "    if m == \"session.compact\":",
+            "        print(json.dumps({\"type\":\"response\",\"id\":mid,\"ok\":True,\"result\":{\"summary\":\"SUMMARY_AUTO\",\"before\":4,\"after\":2}}), flush=True)",
+            "        continue",
+            "    print(json.dumps({\"type\":\"response\",\"id\":mid,\"ok\":True,\"result\":{}}), flush=True)",
+        ].joined(separator: "\n")
+        try ("#!/usr/bin/env python3\n" + py).write(to: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        let client = KiwiClient(binary: stub.path, env: ProcessInfo.processInfo.environment)
+        let store = AppStore(client: client, env: ["CANDY_HOME": dir.path])
+        store.state.current = "s1"
+        store.state.model = "m"
+        store.state.sessions = [SessionRow(id: "s1", title: "One", messages: 0)]
+        store.state.ctxWindow = 1000000
+        store.state.autocompactPct = 50
+        store.state.input = "hello"
+        store.send()
+        let compacted = await waitUntil(3) { store.state.lines.contains { $0.text.contains("自动压缩：上下文已压缩") } }
+        XCTAssertTrue(compacted, "lines=\(store.state.lines.map(\.text)) ctx=\(store.state.ctxTokens)")
+        XCTAssertTrue(store.state.lines.contains { $0.text.contains("SUMMARY_AUTO") })
+        XCTAssertEqual(store.state.ctxTokens, 0)
+        // Below threshold must NOT auto compact.
+        let store2 = AppStore(client: KiwiClient(binary: stub.path, env: ProcessInfo.processInfo.environment), env: ["CANDY_HOME": dir.path])
+        store2.state.current = "s2"
+        store2.state.model = "m"
+        store2.state.sessions = [SessionRow(id: "s2", title: "Two", messages: 0)]
+        store2.state.ctxWindow = 1000000
+        store2.state.autocompactPct = 90
+        store2.state.input = "hello"
+        store2.send()
+        _ = await waitUntil(2) { !store2.state.running }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(store2.state.lines.contains { $0.text.contains("自动压缩") }, "lines=\(store2.state.lines.map(\.text))")
+        client.shutdown()
+        store2.client.shutdown()
+    }
 }
