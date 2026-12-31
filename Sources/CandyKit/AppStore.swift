@@ -208,10 +208,15 @@ public final class AppStore: ObservableObject {
         state.newest = state.lines.count - 2
         state.running = true
         state.status = .running
-        state.toolRow = -1
+        state.toolSummaryRow = -1
+        state.toolCounts = ToolCounts()
+        state.toolName = ""
+        state.thinkingTokens = 0
+        state.thinkCJK = 0
+        state.thinkOther = 0
         state.speedTPS = 0
         state.runStartedAt = Date()
-        state.activity = "思考中"
+        state.activity = "正在发送"
         if state.current.isEmpty {
             state.pending = .newForSend
             state.queuedPrompt = prompt
@@ -475,26 +480,35 @@ public final class AppStore: ObservableObject {
             return
         }
         if ty == "ready" { return }
+        let n0 = state.lines.count
+        let hadEmptyAssistant = state.lines.last?.kind == .assistant && state.lines.last?.text.isEmpty == true
+        EventReducer.applyEvent(&state, obj)
+        // Phase status mirrors Sweet / kiwi's own TUI.
         switch ty {
-        case "turn.start", "thinking.delta", "tick":
-            state.activity = "思考中"
+        case "turn.start":
+            state.activity = "正在等待模型响应"
+        case "thinking.delta":
+            state.activity = "正在思考"
         case "text.delta":
             state.activity = "正在回答"
         case "tool.start":
-            let name = Wire.string(obj["name"])
+            let name = state.toolName
             state.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name)"
         case "tool.end":
-            state.activity = "正在思考下一步"
-        case "run.end":
-            state.activity = ""
-        case "error":
+            if state.toolCounts.running > 0 {
+                let name = state.toolName
+                state.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name)"
+            } else {
+                state.activity = "正在思考下一步"
+            }
+        case "retry":
+            let att = Wire.int(obj["attempt"])
+            state.activity = att > 0 ? "正在重试（第 \(att) 次）" : "正在重试"
+        case "run.end", "error":
             state.activity = ""
         default:
             break
         }
-        let n0 = state.lines.count
-        let hadEmptyAssistant = state.lines.last?.kind == .assistant && state.lines.last?.text.isEmpty == true
-        EventReducer.applyEvent(&state, obj)
         if state.lines.count > n0 {
             var k = state.lines.count - 1
             while k >= n0 {

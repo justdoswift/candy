@@ -207,17 +207,24 @@ struct LineRowView: View, Equatable {
             } else {
                 MarkdownTextView(text: line.text, streaming: streaming)
             }
-        } else if line.kind == .tool || line.kind == .toolActive || line.kind == .nested {
+        } else if line.kind == .tool || line.kind == .toolActive {
+            // Sweet-style one-line tool summary (运行了 1 个命令，查看了 2 个文件 …).
+            Text(line.text)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(line.kind == .toolActive ? Theme.run : Theme.ink2)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if line.kind == .nested {
             let (main, dur) = TextUtil.splitDuration(line.text)
             let (name, args) = TextUtil.splitCall(main)
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(name)
                     .font(.system(size: fontSize, design: .monospaced))
-                    .foregroundStyle(line.kind == .toolActive ? Theme.run : (line.kind == .tool ? Theme.ink : Theme.ink2))
+                    .foregroundStyle(Theme.ink2)
                 if !args.isEmpty || !dur.isEmpty {
                     Text(dur.isEmpty ? args : "\(args) · \(dur)")
                         .font(.system(size: fontSize, design: .monospaced))
-                        .foregroundStyle(line.kind == .nested ? Theme.muted : Theme.ink2)
+                        .foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Spacer(minLength: 0)

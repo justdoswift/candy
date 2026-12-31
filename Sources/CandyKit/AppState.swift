@@ -26,7 +26,16 @@ public struct AppState: Sendable {
     public var runStartedAt: Date? = nil
     public var pending: Pending = .none
     public var queuedPrompt: String = ""
-    public var toolRow: Int = -1
+    /// Live thinking token estimate (CJK chars count 1, other chars /4), shown
+    /// next to the status like Sweet's composer.
+    public var thinkingTokens: Int = 0
+    public var thinkCJK: Int = 0
+    public var thinkOther: Int = 0
+    /// Name of the currently running top-level tool (for the status label).
+    public var toolName: String = ""
+    /// Sweet-style collapsed tool summary for the current turn.
+    public var toolCounts: ToolCounts = ToolCounts()
+    public var toolSummaryRow: Int = -1
     public var models: [ModelRow] = []
     public var model: String = ""
     public var modelMenu: Bool = false
@@ -97,4 +106,17 @@ public struct AppState: Sendable {
     }
 
     public var canSend: Bool { !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+
+/// Per-turn tool tally backing the Sweet-style summary line (运行了 1 个命令).
+public struct ToolCounts: Sendable, Equatable {
+    public var cmds = 0
+    public var reads = 0
+    public var edits = 0
+    public var searches = 0
+    public var other = 0
+    public var failed = 0
+    public var running = 0
+    public init() {}
 }

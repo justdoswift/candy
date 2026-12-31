@@ -13,15 +13,15 @@ final class ProtocolTests: XCTestCase {
 
         EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"tool.start\",\"turn\":1,\"id\":\"c1\",\"name\":\"codemode\",\"args\":\"{\\\"code\\\":\\\"await tools.bash({command: echo hi})\\\"}\"}")!)
         XCTAssertEqual(s.lines.last?.kind, .toolActive)
-        XCTAssertEqual(s.toolRow, 1)
+        XCTAssertEqual(s.toolSummaryRow, 1)
 
         EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"tool.end\",\"turn\":1,\"id\":\"c1\",\"name\":\"codemode\",\"ok\":true,\"duration_ms\":12,\"output\":\"hi\",\"error\":\"\",\"nested\":[{\"tool\":\"bash\",\"ms\":3,\"ok\":true,\"out_len\":2,\"args\":\"echo hi\"}]}")!)
-        XCTAssertEqual(s.toolRow, -1)
         XCTAssertEqual(s.lines[1].kind, .tool)
-        XCTAssertTrue(s.lines[1].text.hasSuffix("12ms ✓"))
-        XCTAssertEqual(s.lines.count, 4)
-        XCTAssertTrue(s.lines.contains { $0.kind == .nested })
-        XCTAssertTrue(s.lines.contains { $0.kind == .output && $0.text == "hi" })
+        XCTAssertEqual(s.lines[1].marker, "✓")
+        XCTAssertEqual(s.lines[1].text, "运行了 1 个命令")
+        XCTAssertEqual(s.lines.count, 2)
+        XCTAssertFalse(s.lines.contains { $0.kind == .nested })
+        XCTAssertFalse(s.lines.contains { $0.kind == .output })
 
         EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"run.end\",\"turns\":1,\"elapsed_ms\":500,\"prompt_tokens\":10,\"completion_tokens\":5,\"tool_calls\":1,\"error\":\"\"}")!)
         XCTAssertEqual(s.lines.last?.kind, .meta)

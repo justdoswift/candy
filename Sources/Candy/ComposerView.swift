@@ -68,12 +68,12 @@ struct ComposerView: View {
 
     private var placeholderText: String {
         guard store.state.running, store.state.input.isEmpty else { return "问 kiwi 关于这个代码库…" }
-        let activity = store.state.activity.isEmpty ? "思考中" : store.state.activity
-        if let started = store.state.runStartedAt {
-            let secs = max(0, Int(Date().timeIntervalSince(started)))
-            return "\(activity)… \(secs)s"
-        }
-        return "\(activity)…"
+        return RunningStatusText.format(
+            activity: store.state.activity,
+            startedAt: store.state.runStartedAt,
+            thinkingTokens: store.state.thinkingTokens,
+            now: Date()
+        )
     }
 
     @ViewBuilder private var input: some View {
@@ -98,7 +98,7 @@ struct ComposerView: View {
                     .padding(.horizontal, 2)
                     .frame(minHeight: 24)
                 if showStatus {
-                    RunningStatusText(activity: store.state.activity, startedAt: store.state.runStartedAt)
+                    RunningStatusText(activity: store.state.activity, startedAt: store.state.runStartedAt, thinkingTokens: store.state.thinkingTokens)
                         .padding(.horizontal, 2)
                         .allowsHitTesting(false)
                 }
@@ -373,17 +373,30 @@ enum CandyVersion {
     static let version = "0.0.4"
 }
 
-/// Live run status (思考中… 12s) rendered beside the composer without
-/// rebuilding the TextField every second.
+/// Live run status rendered beside the composer without rebuilding the
+/// TextField every second. Mirrors Sweet / kiwi's TUI:
+/// 正在等待模型响应 · 3秒 / 正在思考 · 12秒 · 1,234 词元 / 正在运行 codemode · 1秒.
 struct RunningStatusText: View {
     let activity: String
     let startedAt: Date?
+    let thinkingTokens: Int
+
+    static func format(activity: String, startedAt: Date?, thinkingTokens: Int, now: Date) -> String {
+        let name = activity.isEmpty ? "正在思考" : activity
+        let secs = startedAt.map { max(0, Int(now.timeIntervalSince($0))) } ?? 0
+        let time = secs >= 60
+            ? "\(secs / 60)分" + String(format: "%02d", secs % 60) + "秒"
+            : "\(secs)秒"
+        var out = "\(name) · \(time)"
+        if (name == "正在思考" || name == "正在回答") && thinkingTokens > 0 {
+            out += " · \(TextUtil.fmtThousands(thinkingTokens)) 词元"
+        }
+        return out
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let name = activity.isEmpty ? "思考中" : activity
-            let secs = startedAt.map { max(0, Int(context.date.timeIntervalSince($0))) } ?? 0
-            Text("\(name)… \(secs)s")
+            Text(Self.format(activity: activity, startedAt: startedAt, thinkingTokens: thinkingTokens, now: context.date))
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
                 .lineLimit(1)
