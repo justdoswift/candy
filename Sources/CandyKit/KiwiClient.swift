@@ -197,7 +197,13 @@ public final class KiwiClient: @unchecked Sendable {
         process = nil
         lock.unlock()
         var collected = box.drain()
-        if wasCancelled { collected.append("{\"type\":\"cancelled\"}") }
+        if wasCancelled {
+            let line = "{\"type\":\"cancelled\"}"
+            collected.append(line)
+            // Streaming callers (AppStore) consume onLine only; make sure the
+            // synthetic cancelled event reaches them as well.
+            onLine?(line)
+        }
         return collected
     }
 }
