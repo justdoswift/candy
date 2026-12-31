@@ -2,6 +2,29 @@ import SwiftUI
 import AppKit
 import CandyKit
 
+/// Reports the composer's laid-out height so the transcript can reserve room
+/// for it. Uses onGeometryChange (not a PreferenceKey: preferences from an
+/// overlay background were not delivered reliably at runtime).
+struct ComposerHeightReader: ViewModifier {
+    let onChange: (CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                if h > 0 { onChange(h) }
+            }
+        } else {
+            content.background(
+                GeometryReader { g in
+                    Color.clear
+                        .onAppear { if g.size.height > 0 { onChange(g.size.height) } }
+                        .onChange(of: g.size.height) { _, h in if h > 0 { onChange(h) } }
+                }
+            )
+        }
+    }
+}
+
 struct MainPanel: View {
     @ObservedObject var store: AppStore
     @State private var confirmingPublish = false
@@ -32,13 +55,8 @@ struct MainPanel: View {
                             .frame(maxWidth: 840)
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, narrow ? 16 : 24)
-                            .background(
-                                GeometryReader { g in
-                                    Color.clear.preference(key: ComposerHeightKey.self, value: g.size.height)
-                                }
-                            )
+                            .modifier(ComposerHeightReader { composerHeight = $0 })
                     }
-                    .onPreferenceChange(ComposerHeightKey.self) { composerHeight = $0 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

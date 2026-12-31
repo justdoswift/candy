@@ -61,6 +61,12 @@ struct TranscriptView: View {
                 .onChange(of: store.state.scrollTick) { _, _ in
                     scrollToBottom(proxy, animated: true)
                 }
+                // When the composer height is measured/updated, the bottom
+                // padding changes: keep the view pinned to the bottom so the
+                // last message stays above the floating composer.
+                .onChange(of: bottomInset) { _, _ in
+                    if store.state.autoScroll { scrollToBottom(proxy, animated: false) }
+                }
                 .onChange(of: store.state.current) { _, _ in
                     store.state.autoScroll = true
                     scrollToBottom(proxy, animated: false)

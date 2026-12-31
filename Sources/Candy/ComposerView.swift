@@ -619,9 +619,3 @@ struct TodoPanel: View {
     }
 }
 
-/// Measured height of the floating composer so the transcript can scroll its
-/// last message above it.
-struct ComposerHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
