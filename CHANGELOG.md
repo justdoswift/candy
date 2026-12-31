@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.4
+
+- 客户端从 Blood + zrowui 重写为原生 SwiftUI：侧栏（项目、会话、底部操作）、对话流、输入框工具行、模型菜单、信息弹层与设置窗全部用 SwiftUI 实现。
+- 核心逻辑拆到 `CandyKit`：kiwi `serve --stdio` JSONL 协议编解码、事件归约、会话/模型解析、子进程管理与项目列表存储，配套 10 项单元测试。
+- 打包脚本 `scripts/build-app.sh` 改为 SwiftPM 构建并组装 `Candy.app`，支持 Developer ID 签名、公证与 DMG。
+
 ## 0.0.3
 
 - 去除多余文案（CANDY/版本、暂无历史会话、尚未开始、空态标题与副标题），图标改为悬停才显圆形底、模型选择无背景无框，面板四周间距统一。

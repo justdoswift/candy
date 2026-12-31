@@ -1,0 +1,93 @@
+import SwiftUI
+import AppKit
+import CandyKit
+
+/// Offscreen renderer used by `Candy --snapshot <png>`: builds a deterministic fake state,
+/// never spawns kiwi and never reads real user data.
+enum SnapshotContext {
+    nonisolated(unsafe) static var isRendering = false
+}
+
+enum SnapshotRunner {
+    @MainActor
+    static func demoState(scenario: String = "default") -> AppState {
+        var s = AppState()
+        s.sessions = [
+            SessionRow(id: "s-1", title: "修复解析边界", messages: 3),
+            SessionRow(id: "s-2", title: "重写 SwiftUI 客户端", messages: 1),
+            SessionRow(id: "s-3", title: "检查构建脚本", messages: 1),
+        ]
+        s.current = "s-1"
+        s.projects = [
+            ProjectRow(name: "Candy", path: "/tmp/Candy"),
+            ProjectRow(name: "kiwi", path: "/tmp/kiwi"),
+        ]
+        s.activeProject = "/tmp/Candy"
+        s.repo = "dark-willow"
+        s.model = "openkodo/deepseek-v4.1-flash-1214"
+        s.models = [ModelRow(id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000)]
+        s.ctxTokens = 4450
+        s.ctxWindow = 1000000
+        s.speedTPS = 423
+        s.lines = [
+            Line(kind: .user, marker: "❯", text: "把客户端重写成 SwiftUI，先搭核心再补界面"),
+            Line(kind: .assistant, marker: " ", text: "好的，我先看现有实现和后端协议，再清空目录重建。"),
+            Line(kind: .tool, marker: "●", text: "bash(ls Sources)  12ms ✓"),
+            Line(kind: .nested, marker: "└", text: "read(Package.swift)  3ms ✓"),
+            Line(kind: .output, marker: "|", text: "CandyKit  AppStore.swift  Protocol.swift"),
+            Line(kind: .meta, marker: " ", text: "── 1 轮 · 1 秒 · 15 词元 ──"),
+        ]
+        switch scenario {
+        case "empty":
+            s.current = ""
+            s.lines = []
+        case "running":
+            s.running = true
+            s.status = .running
+            s.input = "继续"
+        case "settings":
+            s.settingsOpen = true
+        case "info":
+            s.infoOpen = true
+        case "menu":
+            s.modelMenu = true
+        default:
+            break
+        }
+        return s
+    }
+
+    @MainActor
+    static func run(to path: String) {
+        let scenario = CommandLine.arguments.contains("--scenario")
+            ? (CommandLine.arguments.drop(while: { $0 != "--scenario" }).dropFirst().first ?? "default")
+            : "default"
+        let state = demoState(scenario: scenario)
+        let client = KiwiClient(binary: "/usr/bin/false")
+        let store = AppStore(client: client)
+        store.state = state
+        SnapshotContext.isRendering = true
+        let view = RootView(store: store)
+            .frame(width: 1080, height: 720)
+            .environment(\.colorScheme, .light)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        let image = renderer.nsImage
+        SnapshotContext.isRendering = false
+        guard let image,
+              let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else {
+            fputs("snapshot: render failed\n", stderr)
+            return
+        }
+        let dir = (path as NSString).deletingLastPathComponent
+        if !dir.isEmpty { try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
+        do {
+            try png.write(to: URL(fileURLWithPath: path))
+            print("snapshot: \(path) \(rep.pixelsWide)x\(rep.pixelsHigh)")
+        } catch {
+            fputs("snapshot: write failed: \(error)\n", stderr)
+        }
+    }
+}

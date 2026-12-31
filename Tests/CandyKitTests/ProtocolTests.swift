@@ -1,0 +1,132 @@
+import XCTest
+@testable import CandyKit
+
+final class ProtocolTests: XCTestCase {
+    func testEventStreamBuildsTranscriptAndStats() {
+        var s = AppState()
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"turn.start\",\"turn\":1,\"depth\":0}")!)
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"text.delta\",\"text\":\"Hi \"}")!)
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"text.delta\",\"text\":\"there\"}")!)
+        XCTAssertEqual(s.lines.count, 1)
+        XCTAssertEqual(s.lines[0].kind, .assistant)
+        XCTAssertEqual(s.lines[0].text, "Hi there")
+
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"tool.start\",\"turn\":1,\"id\":\"c1\",\"name\":\"codemode\",\"args\":\"{\\\"code\\\":\\\"await tools.bash({command: echo hi})\\\"}\"}")!)
+        XCTAssertEqual(s.lines.last?.kind, .toolActive)
+        XCTAssertEqual(s.toolRow, 1)
+
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"tool.end\",\"turn\":1,\"id\":\"c1\",\"name\":\"codemode\",\"ok\":true,\"duration_ms\":12,\"output\":\"hi\",\"error\":\"\",\"nested\":[{\"tool\":\"bash\",\"ms\":3,\"ok\":true,\"out_len\":2,\"args\":\"echo hi\"}]}")!)
+        XCTAssertEqual(s.toolRow, -1)
+        XCTAssertEqual(s.lines[1].kind, .tool)
+        XCTAssertTrue(s.lines[1].text.hasSuffix("12ms ✓"))
+        XCTAssertEqual(s.lines.count, 4)
+        XCTAssertTrue(s.lines.contains { $0.kind == .nested })
+        XCTAssertTrue(s.lines.contains { $0.kind == .output && $0.text == "hi" })
+
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"run.end\",\"turns\":1,\"elapsed_ms\":500,\"prompt_tokens\":10,\"completion_tokens\":5,\"tool_calls\":1,\"error\":\"\"}")!)
+        XCTAssertEqual(s.lines.last?.kind, .meta)
+        XCTAssertEqual(s.lines.last?.text, "── 1 轮 · 1 秒 · 15 词元 ──")
+    }
+
+    func testTurnEndUpdatesContextAndSpeed() {
+        var s = AppState()
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"turn.end\",\"turn\":1,\"depth\":0,\"prompt_tokens\":7300,\"completion_tokens\":91,\"duration_ms\":1500,\"ttft_ms\":300}")!)
+        XCTAssertEqual(s.ctxTokens, 7391)
+        XCTAssertEqual(s.speedTPS, 606)
+    }
+
+    func testErrorsClassifiedWithNextStep() {
+        var s = AppState()
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"error\",\"where\":\"request\",\"message\":\"HTTP 401: unauthorized\"}")!)
+        XCTAssertEqual(s.lines.count, 2)
+        XCTAssertEqual(s.lines[0].kind, .error)
+        XCTAssertEqual(s.lines[1].kind, .hint)
+        XCTAssertTrue(s.lines[0].text.hasPrefix("凭据无效："))
+        XCTAssertTrue(s.lines[1].text.hasPrefix("检查 KIWI_API_KEY"))
+    }
+
+    func testSessionListAndMessagesParse() {
+        let rows = Wire.sessions(fromResponse: Wire.parse("{\"type\":\"response\",\"id\":1,\"ok\":true,\"result\":[{\"id\":\"s-1\",\"messages\":3,\"title\":\"修复解析边界\"},{\"id\":\"s-2\",\"messages\":1,\"title\":\"\"}]}")!)
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows[0].id, "s-1")
+        XCTAssertEqual(rows[0].title, "修复解析边界")
+        XCTAssertEqual(rows[0].messages, 3)
+        XCTAssertEqual(rows[1].title, "")
+        let lines = Wire.messages(fromResponse: Wire.parse("{\"type\":\"response\",\"id\":2,\"ok\":true,\"result\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":\"hello\"},{\"role\":\"assistant\",\"content\":\"hi there\"}]}")!)
+        XCTAssertEqual(lines.count, 3)
+        XCTAssertEqual(lines[0].kind, .user)
+        XCTAssertEqual(lines[0].marker, "❯")
+        XCTAssertEqual(lines[0].text, "hello")
+        XCTAssertEqual(lines[1].kind, .assistant)
+        XCTAssertEqual(lines[1].text, "hi there")
+    }
+
+    func testModelsAndResultParsing() {
+        let models = Wire.models(fromResponse: Wire.parse("{\"type\":\"response\",\"result\":{\"current\":\"a/b\",\"models\":[{\"id\":\"a/b\",\"context\":1000000},{\"id\":\"c/d\",\"context\":0}]}}")!)
+        XCTAssertEqual(models.count, 2)
+        XCTAssertEqual(models[0].id, "a/b")
+        XCTAssertEqual(models[0].context, 1000000)
+        let obj = Wire.parse("{\"type\":\"response\",\"result\":{\"repo\":\"shadow-demon\",\"cwd\":\"/tmp\"}}")!
+        XCTAssertEqual(Wire.resultString(obj, key: "repo"), "shadow-demon")
+    }
+
+    func testTextHelpers() {
+        XCTAssertEqual(TextUtil.trimSlash("/tmp/kiwi/"), "/tmp/kiwi")
+        XCTAssertEqual(TextUtil.trimSlash("/"), "/")
+        XCTAssertEqual(TextUtil.pathBase("/tmp/kiwi/"), "kiwi")
+        XCTAssertEqual(TextUtil.pathBase("/tmp/kiwi"), "kiwi")
+        XCTAssertEqual(TextUtil.shortModel("openkodo/deepseek-v4.1-flash-1214"), "deepseek-v4.1-flash-1214")
+        let (m, d) = TextUtil.splitDuration("codemode(bash echo hi)  12ms ✓")
+        XCTAssertEqual(m, "codemode(bash echo hi)")
+        XCTAssertEqual(d, "12ms ✓")
+        let (n, a) = TextUtil.splitCall("codemode(x)")
+        XCTAssertEqual(n, "codemode")
+        XCTAssertEqual(a, "(x)")
+        XCTAssertEqual(TextUtil.fmtThousands(1234567), "1,234,567")
+    }
+
+    func testBundledKiwiResolution() {
+        XCTAssertEqual(KiwiLocator.bundledPath(executable: "/Applications/Candy.app/Contents/MacOS/Candy"), "/Applications/Candy.app/Contents/Resources/bin/kiwi")
+        XCTAssertEqual(KiwiLocator.bundledPath(executable: "/tmp/candy"), "/tmp/kiwi")
+        XCTAssertEqual(KiwiLocator.bundledPath(executable: "candy"), "kiwi")
+        XCTAssertEqual(KiwiLocator.resolve(env: ["KIWI_BIN": "/custom/kiwi"], executable: "/tmp/x"), "/custom/kiwi")
+    }
+
+    func testProjectStoreInTempDir() {
+        let dir = NSTemporaryDirectory() + "candy-test-" + UUID().uuidString
+        let file = dir + "/projects.txt"
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let projects = [ProjectRow(name: "kiwi", path: "/tmp/kiwi"), ProjectRow(name: "Candy", path: "/tmp/Candy")]
+        ProjectStore.save(projects, file: file)
+        let loaded = ProjectStore.load(file: file)
+        XCTAssertEqual(loaded.map(\.path), ["/tmp/kiwi", "/tmp/Candy"])
+        XCTAssertEqual(loaded.map(\.name), ["kiwi", "Candy"])
+    }
+
+    func testRequestEncodingIsSingleLineJSON() {
+        let req = Wire.requestSend(id: 7, session: "s-1", prompt: "hi \"there\"\nline2", maxTurns: 12, model: "m")
+        XCTAssertFalse(req.contains("\n"))
+        let obj = Wire.parse(req)!
+        XCTAssertEqual(obj["id"] as? Int, 7)
+        XCTAssertEqual(obj["method"] as? String, "session.send")
+        XCTAssertEqual(obj["session"] as? String, "s-1")
+        XCTAssertEqual(obj["prompt"] as? String, "hi \"there\"\nline2")
+        XCTAssertEqual(obj["max_turns"] as? Int, 12)
+        XCTAssertEqual(obj["model"] as? String, "m")
+    }
+
+    func testKiwiClientAgainstTempStub() async throws {
+        // A tiny fake kiwi that answers session.list and echoes a delta + response.
+        let dir = NSTemporaryDirectory() + "candy-stub-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let stub = dir + "/kiwi"
+        let script = "#!/bin/sh\nread line\nprintf '{\"type\":\"ready\",\"version\":\"0\"}\n'\nprintf '{\"type\":\"text.delta\",\"text\":\"hello\"}\n'\nprintf '{\"type\":\"response\",\"id\":1,\"ok\":true,\"result\":[{\"id\":\"s-1\",\"messages\":2,\"title\":\"T\"}]}\n'\n"
+        try script.write(toFile: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub)
+        let client = KiwiClient(binary: stub, env: ProcessInfo.processInfo.environment)
+        let lines = await client.send(Wire.requestList(id: 1))
+        XCTAssertTrue(lines.contains { $0.contains("text.delta") })
+        XCTAssertTrue(lines.last?.contains("\"response\"") ?? false)
+    }
+}

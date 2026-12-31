@@ -1,29 +1,37 @@
 #!/bin/bash
-# Build Candy.app with a bundled kiwi agent binary.
+# Build Candy.app (SwiftUI + CandyKit) and bundle a kiwi binary.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
-export PATH="$HOME/.zrowui/bin:$HOME/.blood/bin:$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
-VERSION="$(sed -n 's/^[[:space:]]*version: "\(.*\)"/\1/p' app/package.blood | head -1)"
-if [ -z "$VERSION" ]; then echo "cannot read version from app/package.blood" >&2; exit 1; fi
-
-if [ ! -f kiwi/package.blood ]; then
-  echo "==> fetching kiwi submodule"
-  git submodule update --init --recursive
-fi
+VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/Candy/ComposerView.swift | head -1)"
+if [ -z "$VERSION" ]; then echo "cannot read version" >&2; exit 1; fi
 
 APP="$ROOT/build/Candy.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 
-KIWI_HEAD="$(git -C kiwi rev-parse --short HEAD 2>/dev/null || echo unknown)"
-echo "==> building bundled kiwi ($KIWI_HEAD)"
-( cd kiwi && blood build kiwi.main -o "$APP/Contents/Resources/bin/kiwi" )
-printf '%s\n' "$KIWI_HEAD" > "$APP/Contents/Resources/bin/.kiwi-version"
+echo "==> building Candy $VERSION (release)"
+swift build -c release --product Candy
+BIN_DIR="$(swift build -c release --show-bin-path)"
+cp "$BIN_DIR/Candy" "$APP/Contents/MacOS/Candy"
 
-echo "==> building Candy $VERSION"
-blood build candy.main -o "$APP/Contents/MacOS/candy"
+KIWI_SRC="${KIWI_BIN_SOURCE:-}"
+if [ -z "$KIWI_SRC" ]; then
+  for cand in "$ROOT/../kiwi/build/kiwi" "$(command -v kiwi 2>/dev/null || true)"; do
+    if [ -n "$cand" ] && [ -x "$cand" ]; then KIWI_SRC="$cand"; break; fi
+  done
+fi
+if [ -z "$KIWI_SRC" ] || [ ! -x "$KIWI_SRC" ]; then
+  echo "warning: no kiwi binary found (set KIWI_BIN_SOURCE); app will look on PATH" >&2
+  KIWI_HEAD="unknown"
+else
+  cp "$KIWI_SRC" "$APP/Contents/Resources/bin/kiwi"
+  chmod +x "$APP/Contents/Resources/bin/kiwi"
+  KIWI_HEAD="$(printf '%s' "$KIWI_SRC" | sed 's|.*/||')"
+fi
+printf '%s\n' "$KIWI_HEAD" > "$APP/Contents/Resources/bin/.kiwi-version"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -33,18 +41,56 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>Candy</string>
     <key>CFBundleDisplayName</key><string>Candy</string>
     <key>CFBundleIdentifier</key><string>dev.candy.app</string>
-    <key>CFBundleExecutable</key><string>candy</string>
+    <key>CFBundleExecutable</key><string>Candy</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
     <key>CFBundleVersion</key><string>${VERSION}</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>
 PLIST
 
-chmod +x "$APP/Contents/MacOS/candy" "$APP/Contents/Resources/bin/kiwi"
+chmod +x "$APP/Contents/MacOS/Candy"
+
+SIGN_ID="${CANDY_SIGN_IDENTITY:-}"
 if [ "${CANDY_SKIP_SIGN:-0}" != "1" ]; then
-  codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+  if [ -n "$SIGN_ID" ]; then
+    echo "==> signing with $SIGN_ID"
+    codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP/Contents/Resources/bin/kiwi" || true
+    codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"
+  else
+    codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+  fi
 fi
+
+if [ "${CANDY_NOTARIZE:-0}" = "1" ] && [ -n "$SIGN_ID" ]; then
+  echo "==> notarizing"
+  ZIP="$ROOT/build/Candy-${VERSION}.zip"
+  ditto -c -k --keepParent "$APP" "$ZIP"
+  xcrun notarytool submit "$ZIP" --keychain-profile justwrite-notary --wait --output-format json
+  xcrun stapler staple "$APP"
+  xcrun stapler validate "$APP"
+fi
+
+if [ "${CANDY_DMG:-0}" = "1" ]; then
+  DMG="$ROOT/build/Candy-${VERSION}.dmg"
+  rm -f "$DMG"
+  STAGE="$(mktemp -d)"
+  cp -R "$APP" "$STAGE/"
+  ln -s /Applications "$STAGE/Applications"
+  hdiutil create -volname "Candy" -srcfolder "$STAGE" -format UDZO -ov "$DMG" >/dev/null
+  rm -rf "$STAGE"
+  if [ -n "$SIGN_ID" ]; then
+    codesign --force --sign "$SIGN_ID" "$DMG"
+    if [ "${CANDY_NOTARIZE:-0}" = "1" ]; then
+      xcrun notarytool submit "$DMG" --keychain-profile justwrite-notary --wait --output-format json
+      xcrun stapler staple "$DMG"
+      xcrun stapler validate "$DMG"
+    fi
+  fi
+  echo "Built $DMG"
+fi
+
 echo "Built $APP ($VERSION, kiwi $KIWI_HEAD)"

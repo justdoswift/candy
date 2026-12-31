@@ -1,0 +1,109 @@
+import Foundation
+
+public enum TextUtil {
+    public static func firstLine(_ s: String) -> String {
+        if let i = s.firstIndex(of: "\n") { return String(s[..<i]) }
+        return s
+    }
+
+    public static func clipUTF8(_ s: String, max: Int) -> String {
+        if s.utf8.count <= max { return s }
+        var cut = s.startIndex
+        var count = 0
+        for idx in s.indices {
+            let next = s.index(after: idx)
+            let n = s.utf8.distance(from: idx, to: next)
+            if count + n > max { break }
+            count += n
+            cut = next
+        }
+        return String(s[..<cut]) + "…"
+    }
+
+    public static func clipPreview(_ s: String, max: Int) -> String {
+        clipUTF8(firstLine(s), max: max)
+    }
+
+    public static func fmtThousands(_ n: Int) -> String {
+        let digits = String(n)
+        var out = ""
+        let len = digits.count
+        for (i, ch) in digits.enumerated() {
+            if i > 0 && (len - i) % 3 == 0 { out.append(",") }
+            out.append(ch)
+        }
+        return out
+    }
+
+    public static func trimSlash(_ p: String) -> String {
+        var s = p
+        while s.count > 1 && s.hasSuffix("/") { s.removeLast() }
+        return s
+    }
+
+    public static func pathBase(_ p: String) -> String {
+        let s = trimSlash(p)
+        guard let slash = s.lastIndex(of: "/") else { return s }
+        return String(s[s.index(after: slash)...])
+    }
+
+    /// Splits a trailing "  412ms ✓" duration off a tool or nested row.
+    public static func splitDuration(_ text: String) -> (String, String) {
+        guard let range = text.range(of: "  ", options: .backwards) else { return (text, "") }
+        let tail = String(text[range.upperBound...])
+        let chars = Array(tail)
+        guard chars.count >= 3, chars.count <= 14, let last = chars.last, last == "✓" || last == "✗" else {
+            return (text, "")
+        }
+        return (String(text[..<range.lowerBound]), tail)
+    }
+
+    public static func splitCall(_ text: String) -> (String, String) {
+        if let i = text.firstIndex(of: "(") {
+            return (String(text[..<i]), String(text[i...]))
+        }
+        return (text, "")
+    }
+
+    public static func shortModel(_ id: String) -> String {
+        if let slash = id.lastIndex(of: "/") { return String(id[id.index(after: slash)...]) }
+        return id
+    }
+
+    public static func hasSub(_ h: String, _ n: String) -> Bool {
+        if n.isEmpty { return true }
+        return h.contains(n)
+    }
+
+    public static func errTitle(_ raw: String) -> String {
+        if hasSub(raw, "401") || hasSub(raw, "unauthorized") || hasSub(raw, "Unauthorized") { return "凭据无效" }
+        if hasSub(raw, "403") { return "没有权限" }
+        if hasSub(raw, "429") { return "请求过于频繁" }
+        if hasSub(raw, "HTTP 5") { return "模型服务暂时不可用" }
+        if hasSub(raw, "transport") { return "无法连接到模型服务" }
+        if hasSub(raw, "finish_reason") { return "流式响应中断" }
+        return "请求失败"
+    }
+
+    public static func errHint(_ raw: String) -> String {
+        if hasSub(raw, "401") || hasSub(raw, "unauthorized") || hasSub(raw, "Unauthorized") || hasSub(raw, "403") {
+            return "检查 KIWI_API_KEY 后重试，或重新发送上一条消息。"
+        }
+        if hasSub(raw, "429") { return "稍等片刻，再重新发送上一条消息。" }
+        if hasSub(raw, "HTTP 5") { return "服务端暂时出错，稍后重新发送上一条消息。" }
+        if hasSub(raw, "transport") { return "检查 KIWI_BASE_URL 与网络后重试。" }
+        if hasSub(raw, "finish_reason") { return "重新发送上一条消息即可继续。" }
+        return "检查 KIWI_BASE_URL 与 KIWI_API_KEY 后重试。"
+    }
+
+    public static func projectsDir(env: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        if let h = env["CANDY_HOME"], !h.isEmpty { return h }
+        if let h = env["HOME"], !h.isEmpty { return h + "/Library/Application Support/Candy" }
+        return ""
+    }
+
+    public static func projectsFile(env: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        let d = projectsDir(env: env)
+        return d.isEmpty ? "" : d + "/projects.txt"
+    }
+}

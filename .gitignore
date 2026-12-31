@@ -1,7 +1,7 @@
 build/
-.blood/
+.build/
+.shots/
 .DS_Store
 *.log
 RELEASE_NOTES.md
 /target
-.shots

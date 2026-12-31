@@ -1,0 +1,36 @@
+import SwiftUI
+import CandyKit
+
+@main
+struct CandyApp: App {
+    @StateObject private var store: AppStore
+
+    init() {
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
+            SnapshotRunner.run(to: args[i + 1])
+            exit(0)
+        }
+        let env = ProcessInfo.processInfo.environment
+        let exe = args.first ?? ""
+        let binary = KiwiLocator.resolve(env: env, executable: exe)
+        let client = KiwiClient(binary: binary, env: env)
+        _store = StateObject(wrappedValue: AppStore(client: client, env: env))
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView(store: store)
+                .frame(minWidth: 760, minHeight: 520)
+                .task { await store.bootstrap() }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1080, height: 720)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("新会话") { store.newSession() }
+                    .keyboardShortcut("n", modifiers: .command)
+            }
+        }
+    }
+}
