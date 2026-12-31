@@ -13,9 +13,10 @@ struct MainPanel: View {
         GeometryReader { geo in
             let narrow = geo.size.width < 620
             VStack(spacing: 0) {
-                header(narrow: narrow)
+                header(narrow: narrow, collapsed: store.state.sideCollapsed)
                     .padding(.top, 5)
-                    .padding(.horizontal, narrow ? 17 : 21)
+                    .padding(.leading, store.state.sideCollapsed ? 134 : (narrow ? 17 : 21))
+                    .padding(.trailing, narrow ? 17 : 21)
                 VStack(spacing: 0) {
                     TranscriptView(store: store)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -23,7 +24,6 @@ struct MainPanel: View {
                     ComposerView(store: store, narrow: narrow)
                 }
                 .padding(.horizontal, narrow ? 16 : 24)
-                .frame(maxWidth: 840, alignment: .leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -41,7 +41,7 @@ struct MainPanel: View {
         }
     }
 
-    private func header(narrow: Bool) -> some View {
+    private func header(narrow: Bool, collapsed: Bool) -> some View {
         HStack(spacing: 8) {
             // App icon + session name
             ZStack {
@@ -53,7 +53,7 @@ struct MainPanel: View {
             }
             .frame(width: 16, height: 16)
             Text(store.state.panelTitle)
-                .font(.system(size: 12.5))
+                .font(.system(size: 12))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -94,11 +94,10 @@ struct MainPanel: View {
             Button {
                 confirmingPublish = true
             } label: {
-                Text(publishing ? "发布中" : "发布")
-                    .font(.system(size: 12.5))
+                Image(systemName: publishing ? "ellipsis" : "paperplane")
+                    .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 7)
-                    .frame(height: 16)
+                    .frame(width: 22, height: 16)
                     .background(
                         RoundedRectangle(cornerRadius: 5)
                             .fill(hoverPublish ? Color(hex: 0x17171A, alpha: 22/255) : .clear)
@@ -108,9 +107,9 @@ struct MainPanel: View {
             .buttonStyle(.plain)
             .onHover { hoverPublish = $0 }
             .disabled(publishing)
+            .help("发布")
         }
         .frame(height: 16)
-        .padding(.top, 0)
         .contentShape(Rectangle())
         .background(SnapshotContext.isRendering ? AnyView(Color.clear) : AnyView(WindowDragHandle()))
         .onTapGesture(count: 2) { zoomWindow() }

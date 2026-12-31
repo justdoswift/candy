@@ -65,6 +65,8 @@ enum SnapshotRunner {
             s.idleExpanded = true
         case "collapsed":
             s.collapsedProjects = ["/tmp/Candy"]
+        case "sidecollapsed":
+            s.sideCollapsed = true
         case "info":
             s.infoOpen = true
         case "menu":

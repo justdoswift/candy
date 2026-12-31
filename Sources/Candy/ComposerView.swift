@@ -15,7 +15,7 @@ struct ComposerView: View {
             VStack(spacing: 4) {
                 if SnapshotContext.isRendering {
                     Text(store.state.input.isEmpty ? "问 kiwi 关于这个代码库…" : store.state.input)
-                        .font(.system(size: 15))
+                        .font(.system(size: 14, weight: .light))
                         .foregroundStyle(store.state.input.isEmpty ? Theme.placeholder : Theme.ink)
                         .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                         .padding(.horizontal, 2)
@@ -23,7 +23,7 @@ struct ComposerView: View {
                 } else {
                     TextField("问 kiwi 关于这个代码库…", text: $store.state.input, axis: .vertical)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 15))
+                        .font(.system(size: 14, weight: .light))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1...8)
                         .focused($focused)
@@ -77,7 +77,7 @@ struct ComposerView: View {
         } label: {
             HStack(spacing: 5) {
                 Text(store.state.model.isEmpty ? "选择模型" : TextUtil.shortModel(store.state.model))
-                    .font(.system(size: narrow ? 11.5 : 12.5))
+                    .font(.system(size: narrow ? 11 : 11.5))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
@@ -100,8 +100,10 @@ struct ComposerView: View {
                                 .foregroundStyle(Theme.accent)
                                 .frame(width: 14, alignment: .leading)
                             Text(m.id)
-                                .font(.system(size: 12))
+                                .font(.system(size: 11.5))
                                 .foregroundStyle(m.id == store.state.model ? Theme.ink : Theme.ink2)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -113,7 +115,9 @@ struct ComposerView: View {
                 }
             }
             .padding(6)
-            .frame(minWidth: 220)
+            .frame(minWidth: 300, maxWidth: 420, alignment: .leading)
+            .modifier(GlassSurface(radius: 12))
+            .presentationBackground(.clear)
         }
     }
 

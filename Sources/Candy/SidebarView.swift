@@ -6,12 +6,12 @@ struct SidebarView: View {
     @State private var hoverProject: String = ""
 
     private var listContent: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             ForEach(store.state.projects) { pr in
                 ProjectRowView(store: store, project: pr, hoverProject: $hoverProject)
                 if store.state.isExpanded(pr.path) {
                     ForEach(store.state.sessions(in: pr.path)) { row in
-                        SessionRowView(store: store, row: row, indent: 38, idle: false)
+                        SessionRowView(store: store, row: row, indent: 28, idle: false)
                     }
                 }
             }
@@ -43,14 +43,12 @@ struct SidebarView: View {
                 ScrollView { listContent }
             }
             HStack(spacing: 6) {
-                IconButton(symbol: "arrow.clockwise", help: "刷新") { store.refreshList() }
                 Spacer()
                 IconButton(symbol: "gearshape", help: "设置") { store.openSettings(.models) }
                 if store.state.running {
                     IconButton(symbol: "square", help: "停止") { store.stop() }
                 }
             }
-            .padding(.leading, 14)
             .padding(.trailing, 10)
             .padding(.top, 4)
             .padding(.bottom, 12)
@@ -73,16 +71,16 @@ struct ProjectRowView: View {
         HStack(spacing: 8) {
             Button { store.toggleProject(project.path) } label: {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(Theme.muted)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
-                    .frame(width: 14, height: 14)
+                    .frame(width: 12, height: 12)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(expanded ? "折叠项目" : "展开项目")
             Text(project.name)
-                .font(.system(size: 13))
+                .font(.system(size: 11.5))
                 .foregroundStyle(active ? Theme.ink : Theme.ink2)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -138,17 +136,17 @@ struct SessionRowView: View {
     var body: some View {
         HStack(spacing: 8) {
             ZStack {
-                RoundedRectangle(cornerRadius: 5)
+                RoundedRectangle(cornerRadius: 3)
                     .fill(selected ? Color(hex: 0x201F1C, alpha: 0.93) : Color.white.opacity(0.78))
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(selected ? Color.white.opacity(0.38) : Color(hex: 0x787264, alpha: 0.2), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(selected ? Color.white.opacity(0.38) : Color(hex: 0x787264, alpha: 0.2), lineWidth: 1))
                 Image(systemName: "terminal")
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: 6.5, weight: .medium))
                     .foregroundStyle(selected ? Theme.panel : Theme.muted)
             }
-            .frame(width: 18, height: 18)
+            .frame(width: 12, height: 12)
             .opacity(idle ? 0.55 : 1)
             Text(row.title.isEmpty ? "新会话" : row.title)
-                .font(.system(size: 13))
+                .font(.system(size: 11.5))
                 .foregroundStyle(selected ? Theme.ink : (idle ? Theme.muted : Theme.ink2))
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -204,10 +202,10 @@ struct IdleFoldView: View {
                         .rotationEffect(.degrees(store.state.idleExpanded ? 90 : 0))
                         .frame(width: 12)
                     Text("闲置")
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(Theme.muted)
                     Text("\(store.state.idleSessions.count)")
-                        .font(.system(size: 11))
+                        .font(.system(size: 10))
                         .foregroundStyle(Theme.muted)
                     Spacer()
                 }
