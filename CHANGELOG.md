@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.8
+
+- 内置 kiwi 升级到 0.0.11：新增 `/thinking [level]` 思考强度切换（none/low/medium/high/max，请求带 reasoning_effort）、codemode 超时改为 150 秒、请求带 `User-Agent: kiwi/<版本>` 身份头（magpie 等网关识别为 kiwi）。
+- App 图标与「关于」页 logo 改为 kiwi 图标（绿色猕猴桃切片）；打包脚本从 docs/kiwi-icon 读取 1024 图标。
+
 ## 0.0.7
 
 - 修复长任务执行十几轮后被截停：`session.send` 不再写死 `max_turns: 12`，改为 `0`（不限制轮次，由 kiwi 时间预算兜底，与 Sweet 一致）。

@@ -385,7 +385,7 @@ struct SettingsOverlay: View {
     private var aboutPage: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                SweetLogo(size: 34)
+                KiwiLogo(size: 34)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Candy")
                         .font(.system(size: 14, weight: .semibold))
