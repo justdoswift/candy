@@ -7,19 +7,24 @@ struct MainPanel: View {
     @State private var confirmingPublish = false
     @State private var publishMessage: String?
     @State private var publishing = false
+    @State private var hoverPublish = false
 
     var body: some View {
         GeometryReader { geo in
             let narrow = geo.size.width < 620
             VStack(spacing: 0) {
                 header(narrow: narrow)
-                TranscriptView(store: store)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, narrow ? 12 : 16)
+                VStack(spacing: 0) {
+                    TranscriptView(store: store)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                ComposerView(store: store, narrow: narrow)
+                    ComposerView(store: store, narrow: narrow)
+                }
+                .padding(.horizontal, narrow ? 16 : 24)
+                .frame(maxWidth: 840)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, narrow ? 16 : 24)
-            .frame(maxWidth: 840)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.panel)
@@ -91,11 +96,16 @@ struct MainPanel: View {
                 Text(publishing ? "发布中" : "发布")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 7)
                     .frame(height: 16)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(hoverPublish ? Color(hex: 0x17171A, alpha: 22/255) : .clear)
+                    )
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .onHover { hoverPublish = $0 }
             .disabled(publishing)
         }
         .frame(height: 16)
