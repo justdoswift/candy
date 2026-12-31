@@ -12,6 +12,13 @@
 
 @implementation CandyDragView
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+// Let clicks through to the sidebar toggle / new-session icons drawn beside the traffic lights.
+- (NSView *)hitTest:(NSPoint)point {
+    NSPoint local = [self convertPoint:point fromView:self.superview];
+    CGFloat top = self.bounds.size.height - local.y;
+    if (local.x >= 74.0 && local.x <= 146.0 && top >= 0.0 && top <= 36.0) return nil;
+    return [super hitTest:point];
+}
 - (void)mouseDown:(NSEvent *)event {
     if (event.clickCount == 2) {
         NSString *action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
