@@ -10,6 +10,7 @@ public final class AppStore: ObservableObject {
     public let binaryLabel: String
     public let appVersion: String
     private var creatingProject: String = ""
+    private var queuedImages: [String] = []
     @Published public var updateStatus: UpdateStatus = .idle
     /// Called when a run finishes with the session id, its title and the last
     /// assistant reply (used for the completion notification).
@@ -201,10 +202,14 @@ public final class AppStore: ObservableObject {
 
     public func send() {
         guard !state.running else { return }
-        let prompt = state.input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty else { return }
+        let raw = state.input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let atts = state.attachments
+        guard !raw.isEmpty || !atts.isEmpty else { return }
+        let payload = AttachmentBuilder.build(prompt: raw, attachments: atts)
         state.input = ""
-        state.lines.append(Line(kind: .user, marker: "❯", text: prompt))
+        state.attachments = []
+        state.todos = []
+        state.lines.append(Line(kind: .user, marker: "❯", text: payload.display))
         state.lines.append(Line(kind: .assistant, marker: " ", text: ""))
         state.newest = state.lines.count - 2
         state.running = true
@@ -219,17 +224,29 @@ public final class AppStore: ObservableObject {
         state.activity = "正在发送"
         if state.current.isEmpty {
             state.pending = .newForSend
-            state.queuedPrompt = prompt
+            state.queuedPrompt = payload.prompt
+            queuedImages = payload.images
             creatingProject = defaultProject()
             let req = Wire.requestNew(id: client.nextID())
             let box = self
             Task.detached { await box.run(req) }
         } else {
             state.pending = .send
-            let req = Wire.requestSend(id: client.nextID(), session: state.current, prompt: prompt, maxTurns: 12, model: state.model)
+            let req = Wire.requestSend(id: client.nextID(), session: state.current, prompt: payload.prompt, maxTurns: 12, model: state.model, images: payload.images)
             let box = self
             Task.detached { await box.run(req) }
         }
+    }
+
+    /// Adds a picked or dropped file to the composer's attachment strip.
+    public func addAttachment(path: String) {
+        guard !path.isEmpty else { return }
+        guard !state.attachments.contains(where: { $0.path == path }) else { return }
+        state.attachments.append(Attachment.make(path: path))
+    }
+
+    public func removeAttachment(_ id: UUID) {
+        state.attachments.removeAll { $0.id == id }
     }
 
     public func newSession() {
@@ -262,6 +279,8 @@ public final class AppStore: ObservableObject {
         guard !state.running, id != state.current else { return }
         state.current = id
         applyProject(for: id)
+        state.todos = []
+        state.attachments = []
         state.lines = []
         state.newAssistantLine = false
         state.newest = -1
@@ -449,10 +468,12 @@ public final class AppStore: ObservableObject {
                     registerNewSession(sid)
                     let q = state.queuedPrompt
                     state.queuedPrompt = ""
+                    let imgs = queuedImages
+                    queuedImages = []
                     state.pending = .send
                     state.running = true
                     state.status = .running
-                    let req = Wire.requestSend(id: client.nextID(), session: sid, prompt: q, maxTurns: 12, model: state.model)
+                    let req = Wire.requestSend(id: client.nextID(), session: sid, prompt: q, maxTurns: 12, model: state.model, images: imgs)
                     let box = self
                     Task.detached { await box.run(req) }
                 } else {

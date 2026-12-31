@@ -18,6 +18,10 @@ public struct AppState: Sendable {
     /// Bumped to ask the transcript to scroll to the bottom now.
     public var scrollTick: Int = 0
     public var input: String = ""
+    /// Images and files picked for the next prompt.
+    public var attachments: [Attachment] = []
+    /// Latest checklist from the codemode checklist tool.
+    public var todos: [TodoItem] = []
     public var running: Bool = false
     public var status: RunStatus = .ready
     /// Short live activity shown in the composer placeholder while a run is in
@@ -110,7 +114,7 @@ public struct AppState: Sendable {
         return "未命名"
     }
 
-    public var canSend: Bool { !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var canSend: Bool { !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
 }
 
 

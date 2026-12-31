@@ -103,14 +103,19 @@ public enum Wire {
         encode(["id": id, "method": "session.load", "session": session])
     }
 
-    public static func requestSend(id: Int, session: String, prompt: String, maxTurns: Int, model: String) -> String {
-        encode([
+    public static func requestSend(id: Int, session: String, prompt: String, maxTurns: Int, model: String, images: [String] = []) -> String {
+        var body: [String: Any] = [
             "id": id,
             "method": "session.send",
             "session": session,
             "prompt": prompt,
             "max_turns": maxTurns,
             "model": model,
-        ])
+        ]
+        if !images.isEmpty {
+            // kiwi serve reads newline-separated image paths.
+            body["images"] = images.joined(separator: "\n")
+        }
+        return encode(body)
     }
 }

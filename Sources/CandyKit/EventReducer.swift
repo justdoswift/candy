@@ -37,7 +37,21 @@ public enum EventReducer {
             s.toolCounts.running = max(0, s.toolCounts.running - 1)
             if !ok { s.toolCounts.failed += 1 }
             if let arr = object["nested"] as? [[String: Any]], !arr.isEmpty {
-                for el in arr { bumpTool(&s.toolCounts, Wire.string(el["tool"])) }
+                for el in arr {
+                    let name = Wire.string(el["tool"])
+                    bumpTool(&s.toolCounts, name)
+                    // The checklist tool's args carry the structured todo list.
+                    if name == "checklist", let args = Wire.parse(Wire.string(el["args"])),
+                       let todos = args["todos"] as? [[String: Any]] {
+                        let items: [TodoItem] = todos.compactMap { t in
+                            let text = Wire.string(t["text"])
+                            guard !text.isEmpty else { return nil }
+                            let status = Wire.string(t["status"])
+                            return TodoItem(text: text, status: status.isEmpty ? "pending" : status)
+                        }
+                        if !items.isEmpty { s.todos = items }
+                    }
+                }
             } else {
                 bumpTool(&s.toolCounts, Wire.string(object["name"]))
             }

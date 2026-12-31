@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import CandyKit
 
 struct ComposerView: View {
@@ -6,6 +7,7 @@ struct ComposerView: View {
     let narrow: Bool
     @FocusState private var focused: Bool
     @State private var hoverModel = false
+    @State private var hoverAttach = false
     @State private var hoveredModelRow: String?
 
     var body: some View {
@@ -43,7 +45,14 @@ struct ComposerView: View {
                 .padding(.bottom, 6)
                 .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomTrailing)))
             }
+            if !store.state.todos.isEmpty {
+                TodoPanel(todos: store.state.todos)
+                    .padding(.bottom, 8)
+            }
             VStack(spacing: 8) {
+                if !store.state.attachments.isEmpty {
+                    attachmentStrip
+                }
                 input
                 toolbar
             }
@@ -58,6 +67,10 @@ struct ComposerView: View {
                     .onTapGesture { focused = true }
             )
             .modifier(GlassSurface(radius: 20))
+            .dropDestination(for: URL.self) { urls, _ in
+                for u in urls where u.isFileURL { store.addAttachment(path: u.path) }
+                return !urls.isEmpty
+            }
         }
         .padding(.bottom, 14)
         .animation(.easeOut(duration: 0.18), value: store.state.infoOpen)
@@ -105,8 +118,79 @@ struct ComposerView: View {
         }
     }
 
+    private var attachmentStrip: some View {
+        Group {
+            if SnapshotContext.isRendering {
+                attachmentChips
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) { attachmentChips }
+            }
+        }
+        .frame(height: 26)
+    }
+
+    private var attachmentChips: some View {
+        HStack(spacing: 6) {
+            ForEach(store.state.attachments) { a in
+                HStack(spacing: 5) {
+                    Image(systemName: a.kind == .image ? "photo" : "doc.text")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.muted)
+                    Text(a.name)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.ink2)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Button {
+                        store.removeAttachment(a.id)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(Theme.muted)
+                            .frame(width: 14, height: 14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .fastTooltip("移除")
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .frame(maxWidth: 220)
+                .modifier(GlassPill(radius: 13))
+            }
+        }
+    }
+
+    private var attachButton: some View {
+        Button {
+            pickFiles()
+        } label: {
+            Image(systemName: "paperclip")
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Theme.muted)
+                .modifier(HoverGlassCircle(hovered: hoverAttach, diameter: 24))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hoverAttach = $0 }
+        .fastTooltip("添加图片或文件")
+    }
+
+    private func pickFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.prompt = "添加"
+        if panel.runModal() == .OK {
+            for url in panel.urls { store.addAttachment(path: url.path) }
+        }
+        focused = true
+    }
+
     private var toolbar: some View {
         HStack(spacing: 6) {
+            attachButton
             modelChip
             Spacer(minLength: 8)
             contextRing
@@ -381,6 +465,57 @@ struct RunningStatusText: View {
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
                 .lineLimit(1)
+        }
+    }
+}
+
+/// Sweet-style checklist panel shown above the composer while the agent's
+/// codemode checklist tool has todos.
+struct TodoPanel: View {
+    let todos: [TodoItem]
+
+    private var done: Int { todos.filter { $0.status == "completed" }.count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "checklist")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                Text("待办")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.ink2)
+                Text("\(done)/\(todos.count)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 0)
+            }
+            ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Image(systemName: icon(t.status))
+                        .font(.system(size: 11))
+                        .foregroundStyle(t.status == "pending" ? Theme.muted : Theme.accent)
+                        .frame(width: 14, alignment: .leading)
+                    Text(t.text)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(t.status == "completed" ? Theme.muted : (t.status == "in_progress" ? Theme.ink : Theme.ink2))
+                        .strikethrough(t.status == "completed", color: Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(GlassSurface(radius: 16))
+    }
+
+    private func icon(_ status: String) -> String {
+        switch status {
+        case "completed": return "checkmark.circle.fill"
+        case "in_progress": return "circle.lefthalf.filled"
+        default: return "circle"
         }
     }
 }

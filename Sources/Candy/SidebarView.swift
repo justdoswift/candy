@@ -103,7 +103,7 @@ struct ProjectRowView: View {
             } label: {
                 Text(project.name)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(active ? Theme.ink : Theme.ink2)
+                    .foregroundStyle(hovered ? Theme.ink : Theme.ink2)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -122,10 +122,33 @@ struct ProjectRowView: View {
         .padding(.trailing, 8)
         .frame(height: 32)
         .background(
-            Capsule().fill(active ? Theme.selected.opacity(0.88) : (hovered ? Theme.hover.opacity(0.85) : .clear))
+            Capsule().fill(hovered ? Theme.hover.opacity(0.85) : .clear)
         )
         .contentShape(Capsule())
         .onHover { h in localHover = h; hoverProject = h ? project.path : (hoverProject == project.path ? "" : hoverProject) }
+    }
+}
+
+/// Selected sidebar row: Liquid Glass capsule on macOS 26+, quiet card fallback.
+/// Hover stays a light tint so it never outshines the selection.
+struct GlassRowSurface: ViewModifier {
+    let selected: Bool
+    let hovered: Bool
+
+    func body(content: Content) -> some View {
+        if selected {
+            if #available(macOS 26.0, *), !SnapshotContext.isRendering {
+                content.glassEffect(.regular.interactive(), in: Capsule())
+            } else {
+                content.background(
+                    Capsule().fill(Theme.selected.opacity(0.95))
+                        .overlay(Capsule().stroke(Theme.raised.opacity(0.5), lineWidth: 1))
+                        .shadow(color: Color.black.opacity(Theme.isDark ? 0.25 : 0.10), radius: 4, x: 0, y: 2)
+                )
+            }
+        } else {
+            content.background(Capsule().fill(hovered ? Theme.hover.opacity(0.8) : .clear))
+        }
     }
 }
 
@@ -162,8 +185,10 @@ struct SessionRowView: View {
     var body: some View {
         HStack(spacing: 4) {
             Button {
-                withAnimation(.easeOut(duration: 0.18)) {
-                    if idle { store.restoreSession(row.id) } else { store.open(row.id) }
+                if idle {
+                    withAnimation(.easeOut(duration: 0.18)) { store.restoreSession(row.id) }
+                } else {
+                    store.open(row.id)
                 }
             } label: {
                 HStack(spacing: 8) {
@@ -201,13 +226,7 @@ struct SessionRowView: View {
         }
         .padding(.trailing, 4)
         .frame(height: 32)
-        .background(
-            Capsule().fill(selected ? Theme.selected.opacity(0.95) : (hover ? Theme.hover.opacity(0.8) : .clear))
-        )
-        .overlay(
-            Capsule().stroke(selected ? Theme.raised.opacity(0.5) : .clear, lineWidth: 1)
-        )
-        .shadow(color: selected ? Color.black.opacity(Theme.isDark ? 0.25 : 0.10) : .clear, radius: 4, x: 0, y: 2)
+        .modifier(GlassRowSurface(selected: selected, hovered: hover))
         .contentShape(Capsule())
         .contextMenu {
             if idle {

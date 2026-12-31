@@ -129,6 +129,14 @@ enum SnapshotRunner {
             SnapshotContext.debugTooltip = ("选择模型", CGRect(x: 264, y: 662, width: 176.5, height: 24))
         case "menu":
             s.modelMenu = true
+        case "attach":
+            s.attachments = [Attachment.make(path: "/tmp/screenshot.png"), Attachment.make(path: "/tmp/notes.md")]
+            s.todos = [
+                TodoItem(text: "读取现有实现", status: "completed"),
+                TodoItem(text: "实现图片与文件附件", status: "in_progress"),
+                TodoItem(text: "补单元测试", status: "pending"),
+            ]
+            s.input = "看看这张图和这个文件"
         default:
             break
         }
