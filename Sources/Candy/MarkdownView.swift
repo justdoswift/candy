@@ -6,6 +6,7 @@ import CandyKit
 enum FontRegistrar {
     static let jetBrainsMono = "JetBrains Mono Nerd Font Mono"
     static let jetBrainsFamily = "JetBrains Mono Nerd Font Mono"
+    static let jetBrainsBoldFamily = "JetBrains Mono Nerd Font Mono Bold"
     static let chineseFamily = "TsangerJinKai02"
 
     nonisolated(unsafe) private static var registered = false
@@ -13,8 +14,11 @@ enum FontRegistrar {
     static func registerBundledFonts() {
         guard !registered else { return }
         registered = true
-        guard let url = bundledFontURL() else { return }
-        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        for name in ["JetBrainsMonoNerdFontMono-Regular", "JetBrainsMonoNerdFontMono-Bold"] {
+            if let url = bundledResourceURL(name, "ttf") {
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            }
+        }
     }
 
     /// Finds the bundled font without touching Bundle.module (which traps when a
@@ -60,23 +64,27 @@ enum ReadingFont {
     static func latin(size: CGFloat, weight: Font.Weight = .regular, italic: Bool = false, mono: Bool = false) -> Font {
         var font: Font
         if !mono, FontRegistrar.hasMonoFont {
-            font = .custom(FontRegistrar.jetBrainsFamily, size: size)
+            let bold = weight == .bold || weight == .semibold
+            font = .custom(bold ? FontRegistrar.jetBrainsBoldFamily : FontRegistrar.jetBrainsFamily, size: size)
         } else {
-            font = .system(size: size, design: .monospaced)
+            font = .system(size: size, weight: weight, design: .monospaced)
         }
-        if weight != .regular { font = font.weight(weight) }
         if italic { font = font.italic() }
         return font
     }
 
     static func chinese(size: CGFloat, weight: Font.Weight = .regular, italic: Bool = false) -> Font {
-        var font: Font
-        if FontRegistrar.hasChineseFont {
-            font = .custom(FontRegistrar.chineseFamily, size: size)
-        } else {
-            font = .system(size: size)
+        // TsangerJinKai02 ships a single regular face; bold Chinese falls back
+        // to PingFang SC Semibold (the same fallback Gexi uses for emphasis).
+        if weight == .regular || weight == .medium {
+            var font: Font = FontRegistrar.hasChineseFont
+                ? .custom(FontRegistrar.chineseFamily, size: size)
+                : .system(size: size)
+            if weight == .medium { font = font.weight(.medium) }
+            if italic { font = font.italic() }
+            return font
         }
-        if weight != .regular { font = font.weight(weight) }
+        var font: Font = .system(size: size, weight: weight)
         if italic { font = font.italic() }
         return font
     }
@@ -120,7 +128,7 @@ enum MarkdownRenderer {
                 var piece = AttributedString(current)
                 if isCode {
                     piece.font = .system(size: max(11, size - 1.5), design: .monospaced)
-                    piece.backgroundColor = Theme.ink.opacity(0.06)
+                    piece.backgroundColor = Theme.ink.opacity(0.09)
                     piece.foregroundColor = ink
                 } else if currentCJK == true {
                     piece.font = ReadingFont.chinese(size: size, weight: effWeight, italic: isItalic)
@@ -188,11 +196,42 @@ enum MarkdownRenderer {
                         var piece = AttributedString(seg.text)
                         piece.font = ReadingFont.latin(size: 13.5, mono: true)
                         piece.foregroundColor = CodeSyntax.color(seg.kind)
-                        piece.backgroundColor = Theme.ink.opacity(0.04)
+                        piece.backgroundColor = Theme.ink.opacity(0.07)
                         out.append(piece)
                     }
                     appendText(i == lines.count - 1 ? "\n\n" : "\n", font: ReadingFont.latin(size: 13.5, mono: true), color: ink2)
                 }
+            case .table(let headers, let rows):
+                let cols = max(headers.count, rows.map(\.count).max() ?? 0)
+                func cells(_ t: String) -> Int {
+                    t.unicodeScalars.reduce(0) { $0 + (isCJK($1) ? 2 : 1) }
+                }
+                var widths = [Int](repeating: 0, count: cols)
+                for (i, h) in headers.enumerated() where i < cols { widths[i] = max(widths[i], cells(h)) }
+                for row in rows {
+                    for (i, c) in row.enumerated() where i < cols { widths[i] = max(widths[i], cells(c)) }
+                }
+                func pad(_ t: String, _ w: Int) -> String {
+                    t + String(repeating: " ", count: max(0, w - cells(t)))
+                }
+                func appendRow(_ values: [String], header: Bool) {
+                    for i in 0..<cols {
+                        let cell = i < values.count ? values[i] : ""
+                        let padded = pad(cell, widths[i]) + (i < cols - 1 ? "  " : "")
+                        if header {
+                            var piece = AttributedString(padded)
+                            piece.font = ReadingFont.latin(size: 13, weight: .semibold, mono: true)
+                            piece.foregroundColor = ink
+                            out.append(piece)
+                        } else {
+                            out.append(inline(padded, size: 13.5, color: ink2))
+                        }
+                    }
+                    appendText("\n", font: ReadingFont.latin(size: 13.5, mono: true), color: ink2)
+                }
+                appendRow(headers, header: true)
+                for row in rows { appendRow(row, header: false) }
+                appendText("\n", font: ReadingFont.latin(size: 13.5, mono: true), color: ink2)
             case .rule:
                 appendText("────────────────\n\n", font: ReadingFont.latin(size: 13), color: muted)
             }

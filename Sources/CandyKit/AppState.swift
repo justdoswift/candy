@@ -16,6 +16,10 @@ public struct AppState: Sendable {
     public var input: String = ""
     public var running: Bool = false
     public var status: RunStatus = .ready
+    /// Short live activity shown in the composer placeholder while a run is in
+    /// flight: 思考中 / 正在运行 codemode / 正在思考下一步 …
+    public var activity: String = ""
+    public var runStartedAt: Date? = nil
     public var pending: Pending = .none
     public var queuedPrompt: String = ""
     public var toolRow: Int = -1

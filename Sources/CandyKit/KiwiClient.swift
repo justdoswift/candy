@@ -23,27 +23,34 @@ public enum KiwiLocator {
     }
 }
 
+/// Collects parsed lines and lets the reader hand each one to a callback as it
+/// arrives, so the UI can render streaming events immediately.
 private final class SendBox: @unchecked Sendable {
     private let lock = NSLock()
     private var lines: [String] = []
     private var buffer = Data()
     private var finished = false
     private let done = DispatchSemaphore(value: 0)
+    private let onLine: (@Sendable (String) -> Void)?
 
-    func append(_ new: [String]) { lock.lock(); lines.append(contentsOf: new); lock.unlock() }
+    init(onLine: (@Sendable (String) -> Void)? = nil) {
+        self.onLine = onLine
+    }
+
     func drain() -> [String] { lock.lock(); defer { lock.unlock() }; return lines }
 
-    /// Consumes a chunk, emits complete lines, signals completion when a final response arrives or EOF occurs.
-    func feed(_ chunk: Data?) -> [String] {
+    /// Consumes a chunk, emits complete lines (to the collector and callback),
+    /// and signals completion when a final response arrives or EOF occurs.
+    func feed(_ chunk: Data?) {
         lock.lock()
-        defer { lock.unlock() }
-        guard !finished else { return [] }
+        if finished { lock.unlock(); return }
         if let chunk {
             buffer.append(chunk)
         } else {
             finished = true
+            lock.unlock()
             done.signal()
-            return []
+            return
         }
         var out: [String] = []
         while let nl = buffer.firstIndex(of: 10) {
@@ -51,11 +58,14 @@ private final class SendBox: @unchecked Sendable {
             buffer.removeSubrange(0...nl)
             if let s = String(data: lineData, encoding: .utf8), !s.isEmpty { out.append(s) }
         }
-        if out.contains(where: { $0.contains("\"type\":\"response\"") }) {
-            finished = true
-            done.signal()
+        let isFinal = out.contains(where: { $0.contains("\"type\":\"response\"") })
+        if isFinal { finished = true }
+        lines.append(contentsOf: out)
+        lock.unlock()
+        if let onLine {
+            for line in out { onLine(line) }
         }
-        return out
+        if isFinal { done.signal() }
     }
 
     func wait(timeout: TimeInterval) -> Bool {
@@ -109,10 +119,15 @@ public final class KiwiClient: @unchecked Sendable {
 
     /// Sends one request and collects event lines up to the final response line (or cancellation/exit).
     public func send(_ request: String, workdir: String? = nil, timeout: TimeInterval = 1800) async -> [String] {
+        await sendStreaming(request, workdir: workdir, timeout: timeout, onLine: nil)
+    }
+
+    /// Same as send, but hands every event line to onLine as soon as it is read.
+    public func sendStreaming(_ request: String, workdir: String? = nil, timeout: TimeInterval = 1800, onLine: (@Sendable (String) -> Void)?) async -> [String] {
         let dir = workdir ?? cwd
         return await withCheckedContinuation { (cont: CheckedContinuation<[String], Never>) in
             DispatchQueue.global(qos: .userInitiated).async {
-                let lines = self.runBlocking(request: request, workdir: dir, timeout: timeout)
+                let lines = self.runBlocking(request: request, workdir: dir, timeout: timeout, onLine: onLine)
                 cont.resume(returning: lines)
             }
         }
@@ -124,7 +139,7 @@ public final class KiwiClient: @unchecked Sendable {
         return lines.last ?? ""
     }
 
-    private func runBlocking(request: String, workdir: String, timeout: TimeInterval) -> [String] {
+    private func runBlocking(request: String, workdir: String, timeout: TimeInterval, onLine: (@Sendable (String) -> Void)?) -> [String] {
         lock.lock()
         cancelFlag = false
         lock.unlock()
@@ -134,15 +149,15 @@ public final class KiwiClient: @unchecked Sendable {
         lock.unlock()
         guard let outPipe = p.standardOutput as? Pipe,
               let inPipe = p.standardInput as? Pipe else { return [] }
-        let box = SendBox()
+        let box = SendBox(onLine: onLine)
         outPipe.fileHandleForReading.readabilityHandler = { handle in
             let chunk = handle.availableData
             if chunk.isEmpty {
                 handle.readabilityHandler = nil
-                box.append(box.feed(nil))
+                box.feed(nil)
                 return
             }
-            box.append(box.feed(chunk))
+            box.feed(chunk)
         }
         do {
             try p.run()

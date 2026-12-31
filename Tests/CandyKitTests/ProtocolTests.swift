@@ -129,4 +129,48 @@ final class ProtocolTests: XCTestCase {
         XCTAssertTrue(lines.contains { $0.contains("text.delta") })
         XCTAssertTrue(lines.last?.contains("\"response\"") ?? false)
     }
+
+    func testKiwiStreamingDeliversLinesIncrementally() async throws {
+        let dir = NSTemporaryDirectory() + "candy-stream-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let stub = dir + "/kiwi"
+        let script = #"""
+        #!/usr/bin/python3
+        import sys, time
+        sys.stdin.readline()
+        def w(s):
+            sys.stdout.write(s + chr(10)); sys.stdout.flush()
+        w('{"type":"ready","version":"0"}')
+        w('{"type":"text.delta","text":"a"}')
+        time.sleep(0.4)
+        w('{"type":"text.delta","text":"b"}')
+        w('{"type":"response","id":1,"ok":true,"result":"ok"}')
+        """#
+
+        try script.write(toFile: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub)
+        let client = KiwiClient(binary: stub, env: ProcessInfo.processInfo.environment)
+        final class Collector: @unchecked Sendable {
+            private let lock = NSLock()
+            private var stamps: [(String, Date)] = []
+            func add(_ s: String) { lock.lock(); stamps.append((s, Date())); lock.unlock() }
+            func all() -> [(String, Date)] { lock.lock(); defer { lock.unlock() }; return stamps }
+        }
+        let collector = Collector()
+        let start = Date()
+        _ = await client.sendStreaming(Wire.requestSend(id: 1, session: "s", prompt: "hi", maxTurns: 1, model: "m")) { raw in
+            collector.add(raw)
+        }
+        let all = collector.all()
+        let ready = all.first { $0.0.contains("\"ready\"") }
+        let deltas = all.filter { $0.0.contains("text.delta") }
+        XCTAssertNotNil(ready)
+        XCTAssertEqual(deltas.count, 2)
+        guard let readyAt = ready?.1, deltas.count == 2 else { return }
+        // First delta follows ready almost immediately; the second only after the 0.4s sleep.
+        XCTAssertLessThan(deltas[0].1.timeIntervalSince(readyAt), 0.25)
+        XCTAssertGreaterThan(deltas[1].1.timeIntervalSince(deltas[0].1), 0.25)
+        _ = start
+    }
 }

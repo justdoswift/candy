@@ -7,6 +7,7 @@ public enum MarkdownBlock: Equatable, Sendable {
     case numbered(indent: Int, number: String, text: String)
     case quote(String)
     case code(language: String, text: String)
+    case table(headers: [String], rows: [[String]])
     case rule
 }
 
@@ -42,7 +43,9 @@ public enum MarkdownParser {
             }
         }
 
-        for rawLine in lines {
+        var skipUntil = 0
+        for (lineIdx, rawLine) in lines.enumerated() {
+            if lineIdx < skipUntil { continue }
             let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
             if inCode {
                 if trimmed.hasPrefix("```") {
@@ -89,6 +92,22 @@ public enum MarkdownParser {
                 continue
             }
             flushQuote()
+            // Table: header row + separator row (---|---) followed by data rows.
+            if trimmed.contains("|"), lineIdx + 1 < lines.count, isTableSeparator(lines[lineIdx + 1]) {
+                flushParagraph()
+                let headers = splitTableRow(trimmed)
+                var rows: [[String]] = []
+                var j = lineIdx + 2
+                while j < lines.count {
+                    let row = lines[j].trimmingCharacters(in: .whitespaces)
+                    if row.isEmpty || !row.contains("|") { break }
+                    rows.append(splitTableRow(row))
+                    j += 1
+                }
+                blocks.append(.table(headers: headers, rows: rows))
+                skipUntil = j
+                continue
+            }
             let indent = rawLine.prefix(while: { $0 == " " || $0 == "\t" }).count
             // Bullet list
             if let m = trimmed.range(of: "^-\\s+", options: .regularExpression) ?? trimmed.range(of: "^[*+]\\s+", options: .regularExpression) {
@@ -112,5 +131,19 @@ public enum MarkdownParser {
         flushParagraph()
         flushQuote()
         return blocks
+    }
+
+    static func isTableSeparator(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.contains("-"), t.contains("|") else { return false }
+        let allowed = CharacterSet(charactersIn: "|-: ")
+        return t.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    static func splitTableRow(_ line: String) -> [String] {
+        var t = line.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("|") { t.removeFirst() }
+        if t.hasSuffix("|") { t.removeLast() }
+        return t.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
     }
 }

@@ -190,6 +190,8 @@ public final class AppStore: ObservableObject {
         state.status = .running
         state.toolRow = -1
         state.speedTPS = 0
+        state.runStartedAt = Date()
+        state.activity = "思考中"
         if state.current.isEmpty {
             state.pending = .newForSend
             state.queuedPrompt = prompt
@@ -381,8 +383,13 @@ public final class AppStore: ObservableObject {
     }
 
     private func run(_ request: String) async {
-        let lines = await client.send(request)
-        for raw in lines { handleLine(raw) }
+        // Deliver every event line as it arrives so streaming text, tool rows
+        // and the live activity status update in real time.
+        _ = await client.sendStreaming(request) { [weak self] raw in
+            Task { @MainActor [weak self] in
+                self?.handleLine(raw)
+            }
+        }
     }
 
     private func handleLine(_ raw: String) {
@@ -425,6 +432,8 @@ public final class AppStore: ObservableObject {
                 } else {
                     state.running = false
                     state.status = .error
+                    state.activity = ""
+                    state.runStartedAt = nil
                     let emsg = Wire.string(obj["error"])
                     state.lines.append(Line(kind: .error, marker: "!", text: "无法创建会话：\(TextUtil.clipPreview(emsg, max: 120))"))
                 }
@@ -433,6 +442,8 @@ public final class AppStore: ObservableObject {
             case .send:
                 state.running = false
                 state.status = ok ? .ready : .error
+                state.activity = ""
+                state.runStartedAt = nil
                 if !ok { EventReducer.pushError(&state, Wire.string(obj["error"])) }
                 state.pending = .list
                 let req = Wire.requestList(id: client.nextID())
@@ -444,6 +455,23 @@ public final class AppStore: ObservableObject {
             return
         }
         if ty == "ready" { return }
+        switch ty {
+        case "turn.start", "thinking.delta", "tick":
+            state.activity = "思考中"
+        case "text.delta":
+            state.activity = "正在回答"
+        case "tool.start":
+            let name = Wire.string(obj["name"])
+            state.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name)"
+        case "tool.end":
+            state.activity = "正在思考下一步"
+        case "run.end":
+            state.activity = ""
+        case "error":
+            state.activity = ""
+        default:
+            break
+        }
         let n0 = state.lines.count
         let hadEmptyAssistant = state.lines.last?.kind == .assistant && state.lines.last?.text.isEmpty == true
         EventReducer.applyEvent(&state, obj)

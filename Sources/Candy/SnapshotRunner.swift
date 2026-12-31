@@ -52,6 +52,42 @@ enum SnapshotRunner {
             s.running = true
             s.status = .running
             s.input = "继续"
+        case "real":
+            s.running = false
+            s.lines = [
+                Line(kind: .user, marker: "❯", text: "看一下这个仓库"),
+                Line(kind: .assistant, marker: " ", text: #"""
+这个目录不是单个仓库，而是发票/乐享智税项目的**多仓库工作区**（`/Users/gepeng/gitlab`），包含 29 个独立 git 仓库，以及 `AGENTS.md`（Agent 工作规范）和 `MAGI.md`（本地模型规则）。
+
+**仓库分组概览：**
+
+| 类别 | 仓库 |
+|---|---|
+| 发票业务 | `tax-invoice`、`tax-invoice-business`、`tax-invoice-analysis`、`tax-invoice-deliver`、`tax-invoice-used` |
+| 网关/公共 | `tax-api`、`tax-api-manager`、`tax-api-proxy`、`tax-baseinfo`、`tax-common-building-blocks`、`tax-file-sdk` |
+| 采集/乐享云 | `tax-collect`、`tax-data-extraction`、`tax-lxcloud-baseinfo`、`tax-lxcloud-collect`、`tax-lxcloud-configure`、`tax-lxcloud-invoice-used` |
+| 数据/配置 | `tax-database`、`tax-template`、`tax-resource-upgrade`、`tax-user`、`tax-cli` |
+| 挡板平台 | `taxjoy-opt-server`、`taxjoy-opt-frontend` |
+| 其他 | `saas-server-runtime-tax`、`tax-thirdparty-rpa-server`、`invoice-script`、`leqi-mock-server` |
+
+**`AGENTS.md` 中的关键约束（后续动手前我会遵守）：**
+- 改代码前先 `git branch --show-current`，必须工作在 `feature/日期_版本号` 分支；`develop` 只作合并目标，合并前需你明确同意
+- JDK 8 + Maven 用 IntelliJ 捆绑版，本地仓库 `/Users/gepeng/博思/maven_resp`
+- 提交信息用中文、无 `fix:`/`feat:` 前缀、写入 UTF-8 文件用 `git commit -F`，并清掉 `AMP_CURRENT_THREAD_ID` 等环境变量避免尾注
+- 依赖库（`tax-collect`、`tax-api` 等）改动要先发 Jenkins「发票依赖」任务
+- 备份表以 `_bak` 结尾，日期放中间
+- 数据库脚本例外：`tax-database` 默认在 `develop/3.0.0` 维护
+
+你想具体看哪个仓库、哪块功能？告诉我目标，我再深入。
+"""#),
+            ]
+        case "code":
+            s.running = false
+            s.lines = [
+                Line(kind: .user, marker: "❯", text: "写一段 swift"),
+                Line(kind: .assistant, marker: " ", text: "好的：\n\n\u{60}\u{60}\u{60}swift\nstruct Foo {\n  let x = 42\n  func run() -> String {\n    // comment\n    return \"hi\"\n  }\n}\n\u{60}\u{60}\u{60}\n\n- 列表 **粗体** `inline`"),
+            ]
+            s.newest = 1
         case "streaming":
             s.running = true
             s.status = .running
@@ -62,6 +98,8 @@ enum SnapshotRunner {
         case "thinking":
             s.running = true
             s.status = .running
+            s.activity = "正在思考下一步"
+            s.runStartedAt = Date().addingTimeInterval(-7)
             s.lines = [
                 Line(kind: .user, marker: "❯", text: "把客户端重写成 SwiftUI，先搭核心再补界面"),
                 Line(kind: .assistant, marker: " ", text: ""),

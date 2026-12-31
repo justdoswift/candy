@@ -133,8 +133,10 @@ public enum ResourceSampler {
             g.cpu += p.cpu
             groups[top] = g
         }
-        let childRows = groups.keys.sorted().map { key -> ResourceRow in
-            let g = groups[key]!
+        // Only Candy itself and its kiwi runtime are accounted for; the
+        // sampler's own `ps` probe and any other helpers are ignored.
+        let childRows = groups.keys.sorted().compactMap { key -> ResourceRow? in
+            guard let g = groups[key], g.name.lowercased() == "kiwi" else { return nil }
             return ResourceRow(
                 id: "child-\(key)",
                 name: g.name,

@@ -9,6 +9,10 @@
 - 修复打包后启动闪退：build-app.sh 将 SwiftPM 资源包 Candy_Candy.bundle（内置 JetBrains Mono）复制进 App Contents/Resources，字体查找改为可选路径，不再依赖 Bundle.module。
 - Tooltip 定位改为「离哪条窗口边最近就往反方向弹」：靠上→下方、靠下→上方、靠左→右侧、靠右→左侧，放不下按边的远近依次回退并夹在窗口内；模型下拉选项不再显示 tooltip。
 - 设置页与模型下拉：选中项用液态玻璃（淡 accent tint），悬停改为更浅的底色、不再使用玻璃，避免悬停比选中更抢眼；选中 tint 进一步减淡到 5–7%，列表两侧留出内边距让玻璃边框完整显示。
+- 修复流式输出「半天没反应、突然全显示」：KiwiClient 改为每读到一行就回调（sendStreaming），AppStore 实时处理 text.delta/tool.start/tool.end，不再等最终 response。
+- 输入框 placeholder 显示实时状态与计时：思考中 / 正在回答 / 正在运行 codemode / 正在思考下一步… + 已用秒数，每秒刷新。
+- Markdown 增强：表格解析与等宽列对齐渲染；粗体真正生效（注册 JetBrains Mono Bold，中文粗体回退 PingFang SC Semibold）；行内代码与代码块底色加深。
+- 资源占用只统计 Candy 本体与 kiwi 子进程，排除采样器自己的 ps 探针及其它辅助进程。
 - Tooltip 改为原地淡入 + 微缩放（每次显示用新的视图身份，位置不插值，不再从上一个位置滑过来）。
 - 流式输出加逐字追赶动画：新 delta 到达时在几帧内从已显示长度平滑增长到目标长度，非流式（历史加载/完成后）直接显示全文。
 - 修复启动时底部模型选择框闪动：模型名缓存到 settings.json，首帧直接显示上次模型，bootstrap 返回相同值不再跳变。

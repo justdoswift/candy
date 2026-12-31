@@ -54,4 +54,21 @@ final class MarkdownTests: XCTestCase {
         let blocks = MarkdownParser.parse("just text")
         XCTAssertEqual(blocks, [.paragraph("just text")])
     }
+
+    func testTableParsing() {
+        let blocks = MarkdownParser.parse("""
+        概览：
+
+        | 类别 | 仓库 |
+        |---|---|
+        | 发票 | `tax-invoice` |
+        | 网关 | `tax-api` |
+
+        结尾
+        """)
+        XCTAssertEqual(blocks.count, 3)
+        XCTAssertEqual(blocks[0], .paragraph("概览："))
+        XCTAssertEqual(blocks[1], .table(headers: ["类别", "仓库"], rows: [["发票", "`tax-invoice`"], ["网关", "`tax-api`"]]))
+        XCTAssertEqual(blocks[2], .paragraph("结尾"))
+    }
 }

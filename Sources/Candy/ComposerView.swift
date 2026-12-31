@@ -33,25 +33,37 @@ struct ComposerView: View {
         .onAppear { focused = true }
     }
 
+    private var placeholderText: String {
+        guard store.state.running, store.state.input.isEmpty else { return "问 kiwi 关于这个代码库…" }
+        let activity = store.state.activity.isEmpty ? "思考中" : store.state.activity
+        if let started = store.state.runStartedAt {
+            let secs = max(0, Int(Date().timeIntervalSince(started)))
+            return "\(activity)… \(secs)s"
+        }
+        return "\(activity)…"
+    }
+
     @ViewBuilder private var input: some View {
-        let prompt = Text("问 kiwi 关于这个代码库…")
-            .foregroundStyle(Theme.placeholder)
-        if SnapshotContext.isRendering {
-            Text(store.state.input.isEmpty ? "问 kiwi 关于这个代码库…" : store.state.input)
-                .font(.system(size: 14))
-                .foregroundStyle(store.state.input.isEmpty ? Theme.placeholder : Theme.ink)
-                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-                .padding(.horizontal, 2)
-        } else {
-            TextField("", text: $store.state.input, prompt: prompt, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1...8)
-                .focused($focused)
-                .onSubmit { store.send() }
-                .padding(.horizontal, 2)
-                .frame(minHeight: 24)
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let prompt = Text(placeholderText)
+                .foregroundStyle(store.state.running && store.state.input.isEmpty ? Theme.muted : Theme.placeholder)
+            if SnapshotContext.isRendering {
+                Text(store.state.input.isEmpty ? placeholderText : store.state.input)
+                    .font(.system(size: 14))
+                    .foregroundStyle(store.state.input.isEmpty ? Theme.placeholder : Theme.ink)
+                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                    .padding(.horizontal, 2)
+            } else {
+                TextField("", text: $store.state.input, prompt: prompt, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1...8)
+                    .focused($focused)
+                    .onSubmit { store.send() }
+                    .padding(.horizontal, 2)
+                    .frame(minHeight: 24)
+            }
         }
     }
 
