@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.7
+
+- 内置 kiwi 升级到 0.0.10：新增浏览器自动化（ego_browser）与 macOS 电脑操作（cua-driver，截图自动附给模型）、子代理角色（quick / worker / reviewer / oracle）与最多 3 个并行子代理 fan-out，以及上下文管理（/compact、/autocompact、/tree、/fork、/name）。
+- 内置 kiwi 版本号显示改为读取打包时写入的 .kiwi-version（现为 kiwi 0.0.10）。
+
 ## 0.0.6
 
 - 修复打开 N 个会话却出现 N+1 个 kiwi 进程：控制面请求（session.list / session.new 等）优先复用空闲会话的 kiwi 进程，不再另起临时进程（仅启动或全部会话都在运行时才短暂起一个）。
