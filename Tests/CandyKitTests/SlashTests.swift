@@ -12,8 +12,11 @@ final class SlashTests: XCTestCase {
         XCTAssertEqual(h?.cmd, "thinking")
         XCTAssertEqual(h?.arg, "high")
         let sk = SlashCommands.parse("/skill:demo do it")
-        XCTAssertEqual(sk?.cmd, "skill:")
-        XCTAssertEqual(sk?.arg, "demo do it")
+        XCTAssertEqual(sk?.cmd, "skill:demo")
+        XCTAssertEqual(sk?.arg, "do it")
+        XCTAssertEqual(SlashCommands.parse("/skill:demo")?.cmd, "skill:demo")
+        XCTAssertEqual(SlashCommands.parse("/skill:demo")?.arg, "")
+        XCTAssertEqual(SlashCommands.parse("/skill:")?.cmd, "skill:")
         XCTAssertEqual(SlashCommands.parse("/help")?.cmd, "help")
 
         var st = AppState()

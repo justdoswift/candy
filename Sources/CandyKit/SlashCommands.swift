@@ -23,9 +23,15 @@ public enum SlashCommands {
     public static func parse(_ text: String) -> (cmd: String, arg: String)? {
         guard text.hasPrefix("/") else { return nil }
         if text.hasPrefix("/skill:") {
-            let arg = String(text.dropFirst(7))
-            if arg.contains("\n") { return nil }
-            return ("skill:", arg)
+            let rest = String(text.dropFirst(7))
+            if rest.contains("\n") { return nil }
+            if let sp = rest.firstIndex(of: " ") {
+                let name = String(rest[..<sp])
+                let arg = String(rest[rest.index(after: sp)...])
+                if name.isEmpty { return ("skill:", arg) }
+                return ("skill:" + name, arg)
+            }
+            return ("skill:" + rest, "")
         }
         let body = String(text.dropFirst())
         if let sp = body.firstIndex(where: { $0 == " " || $0 == "\n" }) {
@@ -41,7 +47,18 @@ public enum SlashCommands {
 
     /// Suggestion list for a command, filtered by what the user typed.
     public static func options(cmd: String, state: AppState) -> [Option] {
-        let query = (parse(state.input)?.arg ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        let isSkill = cmd == "skill:" || cmd.hasPrefix("skill:")
+        let query: String
+        if isSkill {
+            // While picking a skill name, filter by what follows "/skill:".
+            if cmd == "skill:", state.input.hasPrefix("/skill:") {
+                query = String(state.input.dropFirst(7)).trimmingCharacters(in: .whitespaces).lowercased()
+            } else {
+                query = ""
+            }
+        } else {
+            query = (parse(state.input)?.arg ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        }
         let all: [Option]
         switch cmd {
         case "thinking":
@@ -66,7 +83,7 @@ public enum SlashCommands {
             all = state.sessions.filter { state.place(of: $0.id) == .active }.prefix(20).map {
                 Option(value: $0.id, label: $0.title.isEmpty ? $0.id : $0.title, detail: $0.id)
             }
-        case "skill:":
+        case let c where c == "skill:" || c.hasPrefix("skill:"):
             all = state.skills.prefix(80).map { Option(value: $0.id, label: $0.id, detail: $0.description) }
         default:
             all = []
@@ -85,7 +102,7 @@ public enum SlashCommands {
     /// Input text produced by picking an option. Commands that need only the
     /// value execute right away; /skill: keeps the composer open for the request.
     public static func pick(cmd: String, value: String) -> (text: String, execute: Bool) {
-        if cmd == "skill:" { return ("/skill:\(value) ", false) }
+        if cmd == "skill:" || cmd.hasPrefix("skill:") { return ("/skill:\(value) ", false) }
         if ["thinking", "model", "autocompact", "resume", "tree", "fork"].contains(cmd) {
             return ("/\(cmd) \(value)", true)
         }
@@ -102,7 +119,8 @@ public enum SlashCommands {
         case "name": return "输入会话名称"
         case "image", "file": return "输入文件路径"
         case "compact": return "可选：压缩要求"
-        case "skill:": return "选择或输入 skill 名称与要求"
+        case "skill:": return "选择或输入 skill 名称"
+        case let c where c.hasPrefix("skill:"): return "输入要求（可选）"
         default: return ""
         }
     }

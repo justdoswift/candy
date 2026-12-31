@@ -95,6 +95,8 @@ enum SnapshotRunner {
             s.runtimes["s-1"] = rt
         case "slashspan":
             s.input = "/thinking "
+        case "slashskillchip":
+            s.input = "/skill:oil-ui-pro 优化一下"
         case "slashskill":
             s.input = "/bo"
             s.skills = [
