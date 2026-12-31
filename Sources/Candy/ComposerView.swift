@@ -19,6 +19,31 @@ struct ComposerView: View {
                 .padding(.bottom, 8)
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
             }
+            if !store.state.autoScroll && !store.state.lines.isEmpty {
+                HStack {
+                    Spacer()
+                    Button {
+                        store.state.autoScroll = true
+                        store.state.scrollTick += 1
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down.to.line")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("回到底部")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .modifier(GlassPill(radius: 13))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .fastTooltip("滚动到底部并恢复自动跟随")
+                }
+                .padding(.bottom, 6)
+                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomTrailing)))
+            }
             VStack(spacing: 8) {
                 input
                 toolbar
@@ -26,10 +51,18 @@ struct ComposerView: View {
             .padding(.top, 12)
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
+            .background(
+                // Clicking anywhere on the card (padding, empty toolbar space)
+                // focuses the text field; buttons and menus keep their own hits.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused = true }
+            )
             .modifier(GlassSurface(radius: 20))
         }
         .padding(.bottom, 14)
         .animation(.easeOut(duration: 0.18), value: store.state.infoOpen)
+        .animation(.easeOut(duration: 0.16), value: store.state.autoScroll)
         .onAppear { focused = true }
     }
 
@@ -44,16 +77,17 @@ struct ComposerView: View {
     }
 
     @ViewBuilder private var input: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
-            let prompt = Text(placeholderText)
-                .foregroundStyle(store.state.running && store.state.input.isEmpty ? Theme.muted : Theme.placeholder)
-            if SnapshotContext.isRendering {
-                Text(store.state.input.isEmpty ? placeholderText : store.state.input)
-                    .font(.system(size: 14))
-                    .foregroundStyle(store.state.input.isEmpty ? Theme.placeholder : Theme.ink)
-                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-                    .padding(.horizontal, 2)
-            } else {
+        let showStatus = store.state.running && store.state.input.isEmpty
+        let prompt = Text(showStatus ? "" : "问 kiwi 关于这个代码库…")
+            .foregroundStyle(Theme.placeholder)
+        if SnapshotContext.isRendering {
+            Text(store.state.input.isEmpty ? placeholderText : store.state.input)
+                .font(.system(size: 14))
+                .foregroundStyle(store.state.input.isEmpty ? Theme.placeholder : Theme.ink)
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .padding(.horizontal, 2)
+        } else {
+            ZStack(alignment: .leading) {
                 TextField("", text: $store.state.input, prompt: prompt, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
@@ -63,6 +97,11 @@ struct ComposerView: View {
                     .onSubmit { store.send() }
                     .padding(.horizontal, 2)
                     .frame(minHeight: 24)
+                if showStatus {
+                    RunningStatusText(activity: store.state.activity, startedAt: store.state.runStartedAt)
+                        .padding(.horizontal, 2)
+                        .allowsHitTesting(false)
+                }
             }
         }
     }
@@ -332,4 +371,22 @@ struct InfoPopup: View {
 
 enum CandyVersion {
     static let version = "0.0.4"
+}
+
+/// Live run status (思考中… 12s) rendered beside the composer without
+/// rebuilding the TextField every second.
+struct RunningStatusText: View {
+    let activity: String
+    let startedAt: Date?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let name = activity.isEmpty ? "思考中" : activity
+            let secs = startedAt.map { max(0, Int(context.date.timeIntervalSince($0))) } ?? 0
+            Text("\(name)… \(secs)s")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.muted)
+                .lineLimit(1)
+        }
+    }
 }

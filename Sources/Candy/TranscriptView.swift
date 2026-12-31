@@ -34,30 +34,53 @@ struct TranscriptView: View {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                         content
+                            .background(GeometryReader { g in
+                                Color.clear.preference(key: TranscriptHeightKey.self, value: g.size.height)
+                            })
                     }
                 }
-                .onChange(of: store.state.lines.count) { old, new in
-                    guard let last = store.state.lines.last else { return }
-                    // Only a live run animates its scroll; a history load or
-                    // session switch jumps straight to the bottom (no flash).
-                    if store.state.running && new == old + 1 {
-                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) }
-                    } else {
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { proxy.scrollTo(last.id, anchor: .bottom) }
-                    }
+                // Follow the content height, so streaming text growing inside
+                // one message still scrolls (not only when a new line lands).
+                .onPreferenceChange(TranscriptHeightKey.self) { _ in
+                    if store.state.autoScroll { scrollToBottom(proxy, animated: false) }
                 }
+                .onChange(of: store.state.lines.count) { _, _ in
+                    if store.state.autoScroll { scrollToBottom(proxy, animated: store.state.running) }
+                }
+                .onChange(of: store.state.scrollTick) { _, _ in
+                    scrollToBottom(proxy, animated: true)
+                }
+                .onChange(of: store.state.current) { _, _ in
+                    store.state.autoScroll = true
+                    scrollToBottom(proxy, animated: false)
+                }
+                .background(ScrollFollowObserver(
+                    onAwayFromBottom: { if store.state.autoScroll { store.state.autoScroll = false } },
+                    onAtBottom: { if !store.state.autoScroll { store.state.autoScroll = true } }
+                ))
                 .onAppear {
-                    if let last = store.state.lines.last {
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { proxy.scrollTo(last.id, anchor: .bottom) }
-                    }
+                    store.state.autoScroll = true
+                    scrollToBottom(proxy, animated: false)
                 }
             }
         }
     }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard let last = store.state.lines.last else { return }
+        if animated {
+            withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(last.id, anchor: .bottom) }
+        } else {
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            withTransaction(tx) { proxy.scrollTo(last.id, anchor: .bottom) }
+        }
+    }
+}
+
+private struct TranscriptHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 struct LineRowView: View, Equatable {

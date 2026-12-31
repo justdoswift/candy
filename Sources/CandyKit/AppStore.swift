@@ -389,13 +389,23 @@ public final class AppStore: ObservableObject {
     }
 
     private func run(_ request: String) async {
-        // Deliver every event line as it arrives so streaming text, tool rows
-        // and the live activity status update in real time.
-        _ = await client.sendStreaming(request) { [weak self] raw in
-            Task { @MainActor [weak self] in
-                self?.handleLine(raw)
+        // Lines arrive on the reader thread; buffer them and drain on the main
+        // actor at ~30fps so a burst of deltas costs one redraw instead of one
+        // redraw per delta.
+        let buffer = LineBuffer()
+        let flusher = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 33_000_000)
+                let lines = buffer.drain()
+                guard let self else { return }
+                for raw in lines { self.handleLine(raw) }
             }
         }
+        _ = await client.sendStreaming(request) { raw in
+            buffer.append(raw)
+        }
+        flusher.cancel()
+        for raw in buffer.drain() { handleLine(raw) }
     }
 
     private func handleLine(_ raw: String) {
@@ -657,5 +667,23 @@ public enum ProjectPicker {
                 else { cont.resume(returning: nil) }
             }
         }
+    }
+}
+
+/// Lock-protected buffer of protocol lines handed from the reader thread to
+/// the main actor.
+final class LineBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+
+    func append(_ line: String) {
+        lock.lock(); lines.append(line); lock.unlock()
+    }
+
+    func drain() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        let out = lines
+        lines.removeAll(keepingCapacity: true)
+        return out
     }
 }

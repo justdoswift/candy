@@ -167,16 +167,8 @@ struct SessionRowView: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(selected ? Theme.ink : Theme.raised.opacity(0.75))
-                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(selected ? Theme.panel.opacity(0.35) : Theme.borderStrong.opacity(0.5), lineWidth: 1))
-                        Image(systemName: "terminal")
-                            .font(.system(size: 6.5, weight: .medium))
-                            .foregroundStyle(selected ? Theme.panel : Theme.muted)
-                    }
-                    .frame(width: 12, height: 12)
-                    .opacity(idle ? 0.55 : 1)
+                    SweetLogo(size: 14)
+                        .opacity(idle ? 0.55 : 1)
                     Text(title)
                         .font(.system(size: 11.5))
                         .foregroundStyle(selected ? Theme.ink : (idle ? Theme.muted : Theme.ink2))

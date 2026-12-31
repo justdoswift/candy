@@ -13,6 +13,10 @@ public struct AppState: Sendable {
     public var sessions: [SessionRow] = []
     public var current: String = ""
     public var lines: [Line] = []
+    /// Auto-follow the bottom while streaming; cleared when the user scrolls up.
+    public var autoScroll: Bool = true
+    /// Bumped to ask the transcript to scroll to the bottom now.
+    public var scrollTick: Int = 0
     public var input: String = ""
     public var running: Bool = false
     public var status: RunStatus = .ready

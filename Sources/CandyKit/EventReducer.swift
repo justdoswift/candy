@@ -69,7 +69,9 @@ public enum EventReducer {
         var shown = 0
         while !rest.isEmpty && shown < maxLines {
             let one = TextUtil.firstLine(rest)
-            s.lines.append(Line(kind: .output, marker: "|", text: one))
+            // Very long lines make SwiftUI text layout crawl; clip for display.
+            let shownLine = one.count > 400 ? String(one.prefix(400)) + "…" : one
+            s.lines.append(Line(kind: .output, marker: "|", text: shownLine))
             if one.utf8.count >= rest.utf8.count { return }
             rest = String(rest.dropFirst(one.count + 1))
             shown += 1
