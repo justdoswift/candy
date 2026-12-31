@@ -64,6 +64,6 @@ final class StopTests: XCTestCase {
         }
         XCTAssertFalse(store.state.running, "status=\(store.state.status) activity=\(store.state.activity)")
         XCTAssertEqual(store.state.status, .stopped)
-        XCTAssertTrue(store.state.lines.contains { $0.text == "已停止" })
+        XCTAssertFalse(store.state.lines.contains { $0.text == "已停止" })
     }
 }

@@ -314,7 +314,6 @@ public final class AppStore: ObservableObject {
         state.thinkingTokens = 0
         state.thinkCJK = 0
         state.thinkOther = 0
-        state.lines.append(Line(kind: .hint, marker: " ", text: "已停止"))
     }
 
     public func openSettings(_ tab: SettingsTab = .theme) {
