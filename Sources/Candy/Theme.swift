@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import CandyKit
 
 extension Color {
@@ -41,6 +42,31 @@ struct ThemePalette: Equatable {
     var control: Color
     var success: Color
     var selection: Color
+
+    static let candyDark = ThemePalette(
+        isDark: true,
+        ink: Color(hex: 0xECEAE4),
+        ink2: Color(hex: 0xB9B5AC),
+        muted: Color(hex: 0x8E8A82),
+        placeholder: Color(hex: 0x8E8A82),
+        hair: Color(hex: 0x2E2C29),
+        accent: Color(hex: 0xC8B08A),
+        accentHover: Color(hex: 0xD6C09C),
+        accentInk: Color(hex: 0x1A1917),
+        run: Color(hex: 0x7FA8D4),
+        warn: Color(hex: 0xD6A15C),
+        err: Color(hex: 0xE07A68),
+        bg: Color(hex: 0x1B1A18),
+        panel: Color(hex: 0x201F1C),
+        white: Color(hex: 0x2A2825),
+        raised: Color(hex: 0x2A2825),
+        borderStrong: Color(hex: 0x4A4741),
+        hover: Color(hex: 0x2C2A26),
+        selected: Color(hex: 0x33302B),
+        control: Color(hex: 0x4A4741),
+        success: Color(hex: 0x4CC38A),
+        selection: Color(hex: 0x3A4A5C)
+    )
 
     static let candy = ThemePalette(
         isDark: false,
@@ -133,6 +159,8 @@ enum Theme {
     static func apply(_ theme: RexTheme) {
         if theme.id == ThemeController.candyThemeID {
             current = .candy
+        } else if theme.id == ThemeController.candyDarkThemeID {
+            current = .candyDark
         } else {
             current = ThemePalette.from(theme)
         }
@@ -142,13 +170,27 @@ enum Theme {
 @MainActor
 final class ThemeController: ObservableObject {
     nonisolated static let candyThemeID = "candy"
+    nonisolated static let candyDarkThemeID = "candy-dark"
 
     @Published private(set) var themeID: String
     @Published var fontSize: CGFloat
+    /// Follow the macOS appearance and switch between Candy light/dark.
+    @Published private(set) var followSystem: Bool
+    @Published private(set) var systemDark: Bool
     let themes: [RexTheme]
     let env: [String: String]
+    nonisolated(unsafe) private var appearanceObservers: [NSObjectProtocol] = []
 
-    var current: RexTheme { themes.first { $0.id == themeID } ?? themes[0] }
+    var current: RexTheme {
+        if followSystem { return systemDark ? ThemeController.candyDarkTheme : ThemeController.candyTheme }
+        return themes.first { $0.id == themeID } ?? themes[0]
+    }
+
+    static func systemIsDark() -> Bool {
+        let app = NSApplication.shared
+        let name = app.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
+        return name == .darkAqua
+    }
 
     init(env: [String: String] = ProcessInfo.processInfo.environment, overrideID: String? = nil) {
         self.env = env
@@ -158,14 +200,53 @@ final class ThemeController: ObservableObject {
             catalog = RexThemeCatalog.decode(data)
         }
         catalog.insert(ThemeController.candyTheme, at: 0)
+        catalog.insert(ThemeController.candyDarkTheme, at: 1)
         self.themes = catalog
-        let saved = overrideID ?? ThemeController.loadSavedID(env: env) ?? ""
+        let savedRaw = overrideID ?? ThemeController.loadSavedID(env: env)
+        let saved = savedRaw ?? ""
         let id = catalog.contains { $0.id == saved } ? saved : ThemeController.candyThemeID
         self.themeID = id
-        if let t = catalog.first(where: { $0.id == id }) { Theme.apply(t) }
+        let savedFollow = overrideID == nil ? ThemeController.loadSavedFollow(env: env) : nil
+        let follow = overrideID == nil ? (savedFollow ?? (savedRaw == nil || savedRaw == ThemeController.candyThemeID)) : false
+        let sysDark = ThemeController.systemIsDark()
+        self.followSystem = follow
+        self.systemDark = sysDark
+        let initial = follow ? (sysDark ? ThemeController.candyDarkTheme : ThemeController.candyTheme) : (catalog.first(where: { $0.id == id }) ?? catalog[0])
+        Theme.apply(initial)
         let savedSize = ThemeController.loadSavedFontSize(env: env) ?? 15
         self.fontSize = min(20, max(12, savedSize))
         Theme.readingSize = self.fontSize
+        if overrideID == nil {
+            let c = NotificationCenter.default
+            let o1 = c.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshSystemAppearance() }
+            }
+            let o2 = c.addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshSystemAppearance() }
+            }
+            self.appearanceObservers = [o1, o2]
+        }
+    }
+
+    deinit {
+        for o in appearanceObservers { NotificationCenter.default.removeObserver(o) }
+    }
+
+    func refreshSystemAppearance() {
+        let dark = ThemeController.systemIsDark()
+        if dark != systemDark { systemDark = dark }
+        if followSystem { Theme.apply(current) }
+    }
+
+    func setFollowSystem(_ on: Bool) {
+        followSystem = on
+        if on {
+            systemDark = ThemeController.systemIsDark()
+            Theme.apply(current)
+        } else {
+            if let t = themes.first(where: { $0.id == themeID }) { Theme.apply(t) }
+        }
+        save()
     }
 
     func setFontSize(_ size: CGFloat) {
@@ -185,6 +266,7 @@ final class ThemeController: ObservableObject {
 
     func select(_ id: String) {
         guard let t = themes.first(where: { $0.id == id }) else { return }
+        followSystem = false
         Theme.apply(t)
         themeID = id
         save()
@@ -207,9 +289,34 @@ final class ThemeController: ObservableObject {
         )
     )
 
+    static let candyDarkTheme: RexTheme = RexTheme(
+        id: candyDarkThemeID,
+        name: "Candy 深色",
+        dark: true,
+        terminal: RexTerminalPalette(
+            background: "#201F1C", foreground: "#ECEAE4", cursor: "#C8B08A", cursorText: "#1A1917",
+            selection: "#3A4A5C", selectionText: "#ECEAE4",
+            palette: ["#1B1A18", "#E07A68", "#4CC38A", "#D6A15C", "#7FA8D4", "#C8B08A", "#7FA8D4", "#4A4741",
+                      "#8E8A82", "#E88B7A", "#5FD39B", "#D6C09C", "#94B8DF", "#B9A88C", "#94B8DF", "#2A2825"]
+        ),
+        chrome: RexChrome(
+            background: "#201F1C", sidebar: "#1B1A18", raised: "#2A2825", border: "#2E2C29", borderStrong: "#4A4741",
+            hover: "#2C2A26", selected: "#33302B", control: "#4A4741", text: "#ECEAE4", textSecondary: "#8E8A82",
+            accent: "#C8B08A", successRaw: "#4CC38A", warning: "#D6A15C", danger: "#E07A68"
+        )
+    )
+
     static func settingsFile(env: [String: String]) -> String {
         let d = TextUtil.projectsDir(env: env)
         return d.isEmpty ? "" : d + "/settings.json"
+    }
+
+    static func loadSavedFollow(env: [String: String]) -> Bool? {
+        let file = settingsFile(env: env)
+        guard !file.isEmpty, let data = FileManager.default.contents(atPath: file),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let v = obj["followSystem"] as? Bool else { return nil }
+        return v
     }
 
     static func loadSavedID(env: [String: String]) -> String? {
@@ -232,6 +339,7 @@ final class ThemeController: ObservableObject {
         }
         obj["theme"] = themeID
         obj["fontSize"] = Double(fontSize)
+        obj["followSystem"] = followSystem
         if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: file), options: .atomic)
         }

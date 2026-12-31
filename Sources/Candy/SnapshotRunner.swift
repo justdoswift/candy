@@ -124,7 +124,7 @@ enum SnapshotRunner {
             s.infoOpen = true
         case "updateconfirm":
             s.updateDialogOpen = true
-        case "theme", "themedark":
+        case "theme", "themedark", "candydark":
             s.settingsOpen = true
             s.settingsTab = .theme
         case "tooltip":
@@ -188,7 +188,7 @@ enum SnapshotRunner {
         }
         let width = argValue("--width") ?? 1080
         let height = argValue("--height") ?? 720
-        let themeID = scenario == "themedark" ? "abyssal-trench" : ThemeController.candyThemeID
+        let themeID = scenario == "themedark" ? "abyssal-trench" : (scenario == "candydark" ? ThemeController.candyDarkThemeID : ThemeController.candyThemeID)
         let themes = ThemeController(env: ["CANDY_HOME": "/tmp/candy-snapshot-none"], overrideID: themeID)
         SnapshotContext.isRendering = true
         let view = RootView(store: store, themes: themes)

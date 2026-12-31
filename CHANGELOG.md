@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.11
+
+- 支持深色模式：默认跟随 macOS 浅色/深色外观，自动在 Candy 浅色与新增的 Candy 深色主题之间切换；设置 › 主题 可关闭跟随系统，也可手动选择 Rex 深色主题。
+
+
 ## 0.0.10
 
 - 输入框支持 kiwi 全部斜杠命令：/help /model /thinking /image /file /new /resume /compact /autocompact /tree /fork /name /skills /skill:<名称> /clear /stats /quit，输入 / 时显示命令补全浮层。

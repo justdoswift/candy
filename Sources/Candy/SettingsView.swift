@@ -141,7 +141,7 @@ struct SettingsOverlay: View {
 
     private var pageSubtitle: String {
         switch store.state.settingsTab {
-        case .theme: "Rex 主题，选中立即应用"
+        case .theme: "Rex 主题，选中立即应用；默认跟随系统浅色/深色"
         case .archive: "已归档的会话，可恢复或删除"
         case .about: "版本与运行环境"
         }
@@ -155,6 +155,7 @@ struct SettingsOverlay: View {
         let dark = themes.themes.filter { $0.dark && (q.isEmpty || $0.name.lowercased().contains(q)) }
         let list = VStack(alignment: .leading, spacing: 14) {
             searchField
+            followSystemRow
             fontSizeRow
             if !light.isEmpty {
                 themeSection("浅色模式", themes: light, inUse: !themes.current.dark)
@@ -198,6 +199,40 @@ struct SettingsOverlay: View {
                 .fill(Theme.ink.opacity(0.04))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.hair, lineWidth: 1))
         )
+    }
+
+    private var followSystemRow: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("跟随系统外观")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.ink2)
+                Text(themes.followSystem ? "当前系统：\(themes.systemDark ? "深色" : "浅色")，自动切换 Candy 浅色 / 深色主题" : "关闭时使用下方选中的主题")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) { themes.setFollowSystem(!themes.followSystem) }
+            } label: {
+                ZStack(alignment: themes.followSystem ? .trailing : .leading) {
+                    Capsule()
+                        .fill(themes.followSystem ? Theme.accent : Theme.ink.opacity(0.16))
+                        .frame(width: 36, height: 20)
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 16, height: 16)
+                        .padding(2)
+                        .shadow(color: Color.black.opacity(0.18), radius: 1.5, x: 0, y: 1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .fastTooltip(themes.followSystem ? "关闭跟随系统" : "跟随系统外观")
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 40)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.ink.opacity(0.03)))
     }
 
     private var fontSizeRow: some View {
@@ -267,7 +302,7 @@ struct SettingsOverlay: View {
     }
 
     private func themeCard(_ t: RexTheme) -> some View {
-        let selected = t.id == themes.themeID
+        let selected = t.id == themes.current.id
         let hovered = hoveredTheme == t.id
         let c = t.chrome
         return Button {
