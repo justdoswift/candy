@@ -53,17 +53,18 @@ struct MainPanel: View {
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .fastTooltip(store.state.panelTitle)
             }
             .padding(.horizontal, 6)
             .frame(height: 22)
             .layoutPriority(0)
 
-            if !store.state.repo.isEmpty {
+            if !store.state.branch.isEmpty || !store.state.repo.isEmpty {
+                let branch = store.state.branch
+                let label = branch.isEmpty ? store.state.repo : branch
                 HStack(spacing: 5) {
                     Image(systemName: "arrow.triangle.branch")
                         .font(.system(size: 10, weight: .regular))
-                    Text(store.state.repo)
+                    Text(label)
                         .font(.system(size: 11))
                         .lineLimit(1)
                 }
@@ -71,7 +72,7 @@ struct MainPanel: View {
                 .padding(.horizontal, 7)
                 .frame(height: 22)
                 .fixedSize()
-                .fastTooltip("git 仓库：\(store.state.repo)")
+                .fastTooltip(branch.isEmpty ? "git 仓库：\(store.state.repo)" : "git 分支：\(branch)")
             }
             if !store.state.cwd.isEmpty {
                 HStack(spacing: 4) {

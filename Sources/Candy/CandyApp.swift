@@ -44,6 +44,8 @@ struct CandyApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("新会话") { store.newSession() }
                     .keyboardShortcut("n", modifiers: .command)
+                Button("添加图片或文件…") { store.state.attachRequest += 1 }
+                    .keyboardShortcut("o", modifiers: .command)
             }
             CommandGroup(replacing: .appSettings) {
                 Button("设置…") { store.openSettings(.theme) }

@@ -22,6 +22,8 @@ public struct AppState: Sendable {
     public var attachments: [Attachment] = []
     /// Latest checklist from the codemode checklist tool.
     public var todos: [TodoItem] = []
+    /// Bumped by the ⌘O menu command to open the attach panel.
+    public var attachRequest: Int = 0
     public var running: Bool = false
     public var status: RunStatus = .ready
     /// Short live activity shown in the composer placeholder while a run is in
@@ -49,6 +51,8 @@ public struct AppState: Sendable {
     public var model: String = ""
     public var modelMenu: Bool = false
     public var repo: String = ""
+    /// Current git branch of cwd (shown in the header chip).
+    public var branch: String = ""
     public var cwd: String = ""
     public var ctxTokens: Int = 0
     public var ctxWindow: Int = 0

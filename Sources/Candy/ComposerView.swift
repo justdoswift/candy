@@ -9,6 +9,7 @@ struct ComposerView: View {
     @State private var hoverModel = false
     @State private var hoverAttach = false
     @State private var hoveredModelRow: String?
+    @State private var keyMonitor: Any?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,7 +41,6 @@ struct ComposerView: View {
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .fastTooltip("滚动到底部并恢复自动跟随")
                 }
                 .padding(.bottom, 6)
                 .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomTrailing)))
@@ -67,15 +67,65 @@ struct ComposerView: View {
                     .onTapGesture { focused = true }
             )
             .modifier(GlassSurface(radius: 20))
-            .dropDestination(for: URL.self) { urls, _ in
+            .modifier(FileDropModifier { urls in
                 for u in urls where u.isFileURL { store.addAttachment(path: u.path) }
-                return !urls.isEmpty
-            }
+            })
         }
         .padding(.bottom, 14)
         .animation(.easeOut(duration: 0.18), value: store.state.infoOpen)
         .animation(.easeOut(duration: 0.16), value: store.state.autoScroll)
-        .onAppear { focused = true }
+        .onAppear {
+            focused = true
+            installKeyMonitor()
+        }
+        .onDisappear {
+            if let m = keyMonitor { NSEvent.removeMonitor(m) }
+            keyMonitor = nil
+        }
+        .onChange(of: store.state.attachRequest) { _, _ in pickFiles() }
+    }
+
+    /// ⌘V: when the clipboard holds files or an image, attach them instead of
+    /// pasting text. Plain text falls through to the focused TextField.
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "v" {
+                if pasteClipboardAttachments() { return nil }
+            }
+            return event
+        }
+    }
+
+    private func pasteClipboardAttachments() -> Bool {
+        let pb = NSPasteboard.general
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            for u in urls where u.isFileURL { store.addAttachment(path: u.path) }
+            return true
+        }
+        if let data = pngDataFromPasteboard(pb) {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-paste", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent("clipboard-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(4)).png")
+            if (try? data.write(to: url)) != nil {
+                store.addAttachment(path: url.path)
+                return true
+            }
+        }
+        return false
+    }
+
+    private func pngDataFromPasteboard(_ pb: NSPasteboard) -> Data? {
+        if let png = pb.data(forType: .png) { return png }
+        if let tiff = pb.data(forType: .tiff), let rep = NSBitmapImageRep(data: tiff) {
+            return rep.representation(using: .png, properties: [:])
+        }
+        if let img = NSImage(pasteboard: pb), let tiff = img.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff) {
+            return rep.representation(using: .png, properties: [:])
+        }
+        return nil
     }
 
     private var placeholderText: String {
@@ -223,7 +273,6 @@ struct ComposerView: View {
         }
         .buttonStyle(.plain)
         .onHover { hoverModel = $0 }
-        .fastTooltip("选择模型")
         .popover(isPresented: $store.state.modelMenu, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(store.state.models) { m in
@@ -252,7 +301,6 @@ struct ComposerView: View {
                         if inside { hoveredModelRow = m.id }
                         else if hoveredModelRow == m.id { hoveredModelRow = nil }
                     }
-                    .fastTooltip(m.id)
                 }
             }
             .padding(5)
@@ -465,6 +513,23 @@ struct RunningStatusText: View {
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
                 .lineLimit(1)
+        }
+    }
+}
+
+/// Accepts files dragged onto the composer; skipped in offscreen snapshots
+/// where ImageRenderer draws a stray drop-target outline.
+struct FileDropModifier: ViewModifier {
+    let onURLs: ([URL]) -> Void
+
+    func body(content: Content) -> some View {
+        if SnapshotContext.isRendering {
+            content
+        } else {
+            content.dropDestination(for: URL.self) { urls, _ in
+                onURLs(urls)
+                return !urls.isEmpty
+            }
         }
     }
 }

@@ -111,7 +111,6 @@ struct ProjectRowView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .fastTooltip(project.path)
 
             if hovered {
                 MiniButton(symbol: "plus", help: "在此项目新建会话") { store.newSessionInProject(project.path) }
@@ -207,7 +206,6 @@ struct SessionRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .fastTooltip(idle ? "恢复并打开：\(title)" : title)
 
             if hover {
                 if idle {
@@ -268,7 +266,6 @@ struct IdleFoldView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .fastTooltip(store.state.idleExpanded ? "折叠闲置会话" : "展开闲置会话")
             if store.state.idleExpanded {
                 ForEach(store.state.idleSessions) { row in
                     SessionRowView(store: store, row: row, indent: 28, idle: true)

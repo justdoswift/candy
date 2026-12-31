@@ -166,7 +166,8 @@ struct LineRowView: View, Equatable {
                     .foregroundStyle(Theme.ink)
                     .lineSpacing(7)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 10)
+                    .padding(.leading, 13)
+                    .padding(.trailing, 10)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

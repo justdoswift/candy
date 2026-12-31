@@ -24,7 +24,8 @@ enum SnapshotRunner {
             ProjectRow(name: "kiwi", path: "/tmp/kiwi"),
         ]
         s.activeProject = "/tmp/Candy"
-        s.repo = "dark-willow"
+        s.repo = "Candy"
+        s.branch = "dark-willow"
         s.cwd = "/Users/gepeng/Documents/coolweb/Candy"
         s.model = "openkodo/deepseek-v4.1-flash-1214"
         s.models = [ModelRow(id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000)]

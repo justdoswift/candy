@@ -91,7 +91,6 @@ struct SettingsOverlay: View {
                     if inside { hoverTab = tab }
                     else if hoverTab == tab { hoverTab = nil }
                 }
-                .fastTooltip(tab.title)
                 .padding(.horizontal, 8)
             }
             Spacer()
@@ -327,7 +326,6 @@ struct SettingsOverlay: View {
                 else if hoveredTheme == t.id { hoveredTheme = nil }
             }
         }
-        .fastTooltip(t.name)
     }
 
     @ViewBuilder private var archivePage: some View {
@@ -360,7 +358,6 @@ struct SettingsOverlay: View {
                             .frame(height: 24)
                             .modifier(GlassPill(radius: 12))
                             .contentShape(Capsule())
-                            .fastTooltip("恢复会话")
                         Button("删除") { store.deleteArchivedSession(row.id) }
                             .buttonStyle(.plain)
                             .font(.system(size: 11.5, weight: .medium))
@@ -369,7 +366,6 @@ struct SettingsOverlay: View {
                             .frame(height: 24)
                             .modifier(GlassPill(radius: 12))
                             .contentShape(Capsule())
-                            .fastTooltip("删除会话")
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
@@ -478,7 +474,6 @@ struct SettingsOverlay: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
-                .fastTooltip(value)
         }
         .padding(.vertical, 3)
     }

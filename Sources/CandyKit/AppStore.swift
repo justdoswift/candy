@@ -130,6 +130,7 @@ public final class AppStore: ObservableObject {
             client.cwd = workdir
             state.cwd = workdir
             state.repo = TextUtil.pathBase(workdir)
+            state.branch = GitBranch.current(cwd: workdir)
         }
         let r1 = await client.call(Wire.requestList(id: 1))
         let r3 = await client.call(Wire.encode(["id": 3, "method": "workspace"]), workdir: workdir)
@@ -146,6 +147,7 @@ public final class AppStore: ObservableObject {
                 state.repo = repo
                 state.cwd = cwd == "/" ? "" : cwd
             }
+            state.branch = GitBranch.current(cwd: state.cwd)
         }
         if let obj = Wire.parse(r4) {
             state.models = Wire.models(fromResponse: obj)
@@ -272,6 +274,7 @@ public final class AppStore: ObservableObject {
         state.activeProject = path
         state.cwd = path
         state.repo = TextUtil.pathBase(path)
+        state.branch = GitBranch.current(cwd: path)
         client.cwd = path
     }
 
@@ -396,6 +399,7 @@ public final class AppStore: ObservableObject {
         if !path.isEmpty {
             state.repo = TextUtil.pathBase(path)
             state.cwd = path
+            state.branch = GitBranch.current(cwd: path)
         }
         client.cwd = path
     }
@@ -405,6 +409,7 @@ public final class AppStore: ObservableObject {
         state.collapsedProjects.remove(path)
         state.repo = TextUtil.pathBase(path)
         state.cwd = path
+        state.branch = GitBranch.current(cwd: path)
         client.cwd = path
         newSession()
     }
