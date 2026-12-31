@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.16
+
+- 模型下拉的选中对号移到右侧；输入框的模型芯片前也显示当前 provider 的 logo；侧边栏未读圆点移到行首图标前。
+- 修复 Candy 应用图标未读角标不显示的问题（开启 Dock 角标显示）。
+
+
 ## 0.0.15
 
 - 模型下拉每项前面显示对应 provider 的 logo（Vercel、RouterPlus、OpenKodo、Fireworks、WorkBuddy、DeepSeek），未知 provider 显示首字母徽标。

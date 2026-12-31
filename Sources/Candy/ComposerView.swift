@@ -489,6 +489,9 @@ struct ComposerView: View {
             store.state.settingsOpen = false
         } label: {
             HStack(spacing: 4) {
+                if !store.state.model.isEmpty {
+                    ProviderLogoView(modelID: store.state.model, size: 13)
+                }
                 Text(store.state.model.isEmpty ? "选择模型" : TextUtil.shortModel(store.state.model))
                     .font(.system(size: narrow ? 11 : 11.5, weight: .medium))
                     .foregroundStyle(hoverModel ? Theme.ink : Theme.ink2)
@@ -514,10 +517,6 @@ struct ComposerView: View {
             ForEach(store.state.models) { m in
                 Button { store.selectModel(m.id) } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(m.id == store.state.model ? Theme.accent : .clear)
-                            .frame(width: 12, alignment: .leading)
                         ProviderLogoView(modelID: m.id, size: 16)
                         Text(m.id)
                             .font(.system(size: 11.5))
@@ -525,6 +524,10 @@ struct ComposerView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer(minLength: 0)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(m.id == store.state.model ? Theme.accent : .clear)
+                            .frame(width: 12, alignment: .trailing)
                     }
                     .padding(.horizontal, 8)
                     .frame(height: 26)
@@ -748,7 +751,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.15"
+    static let version = "0.0.16"
 }
 
 /// Accepts files dragged onto the composer; skipped in offscreen snapshots

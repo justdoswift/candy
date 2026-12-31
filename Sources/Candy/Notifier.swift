@@ -72,6 +72,7 @@ final class DockBadge {
 
     static func set(_ n: Int) {
         count = max(0, n)
+        NSApp.dockTile.showsApplicationBadge = count > 0
         NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
     }
 

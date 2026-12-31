@@ -195,6 +195,14 @@ struct SessionRowView: View {
                 }
             } label: {
                 HStack(spacing: 8) {
+                    if store.state.isUnread(row.id) {
+                        Circle()
+                            .fill(Theme.accent)
+                            .frame(width: 6, height: 6)
+                            .accessibilityLabel("未读")
+                    } else {
+                        Color.clear.frame(width: 6, height: 6)
+                    }
                     if running {
                         LoadingIndicator(size: 13)
                     } else {
@@ -207,13 +215,6 @@ struct SessionRowView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
-                    if store.state.isUnread(row.id) {
-                        Circle()
-                            .fill(Theme.accent)
-                            .frame(width: 6, height: 6)
-                            .padding(.trailing, hover ? 0 : 8)
-                            .accessibilityLabel("未读")
-                    }
                 }
                 .padding(.leading, indent)
                 .padding(.trailing, hover ? 0 : 8)
