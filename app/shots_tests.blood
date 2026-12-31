@@ -159,3 +159,18 @@ test "render project row hover shot" {
         assert pj.box_of_test_id("project-close-0") is .Some
     }
 }
+
+test "render info popup shot" {
+    provide { zrowui_ui.Headless, std.sys.Host } {
+        let dir = "/tmp/candy-polish-shots"
+        let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
+        let infs = sample_state()
+        infs.info_open = true
+        let inf = zrowui_ui.AppSession.new<Msg>(app_config("Candy", 1080u32, 720u32))?
+        defer inf.close()
+        inf.mount(view_main(infs))
+        let _ = inf.step_frame()?
+        inf.save_png("${dir}/14-info-popup.png")?
+        assert inf.box_of_test_id("info-menu") is .Some
+    }
+}

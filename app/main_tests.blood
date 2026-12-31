@@ -164,6 +164,58 @@ test "sidebar lists projects and shows actions on hover" {
     }
 }
 
+
+test "project row keeps its height on hover" {
+    provide { zrowui_ui.Headless, std.sys.Host } {
+        let s = empty_state()
+        s.projects.push(ProjectRow { name: "Candy", path: "/tmp/Candy" })
+        let a = zrowui_ui.AppSession.new<Msg>(app_config("Candy h1", 1080u32, 720u32))?
+        defer a.close()
+        a.mount(view_main(s))
+        let _ = a.step_frame()?
+        let .Some(b1) = a.box_of_test_id("project-0") else { assert false; return }
+        let h1 = b1[3u64]
+        let y1 = b1[1u64]
+        let s2 = empty_state()
+        s2.projects.push(ProjectRow { name: "Candy", path: "/tmp/Candy" })
+        s2.hover_project = "/tmp/Candy"
+        let b = zrowui_ui.AppSession.new<Msg>(app_config("Candy h2", 1080u32, 720u32))?
+        defer b.close()
+        b.mount(view_main(s2))
+        let _ = b.step_frame()?
+        let .Some(b2) = b.box_of_test_id("project-0") else { assert false; return }
+        assert b2[3u64] == h1
+        assert b2[1u64] == y1
+    }
+}
+
+test "info popup shows version and agent" {
+    provide { zrowui_ui.Headless, std.sys.Host } {
+        let s = empty_state()
+        s.model = "openkodo/deepseek-v4.1-flash-1214"
+        s.models.push(ModelRow { id: "openkodo/deepseek-v4.1-flash-1214", context: 1000000u64 })
+        let a = zrowui_ui.AppSession.new<Msg>(app_config("Candy i1", 1080u32, 720u32))?
+        defer a.close()
+        a.mount(view_main(s))
+        let _ = a.step_frame()?
+        assert a.box_of_test_id("info-menu") is .None
+        let msgs = a.click_test_id("info")
+        let got = false
+        for i in 0u64..msgs.len() {
+            match msgs[i] { .ToggleInfo => got = true, _ => () }
+        }
+        assert got
+        let s2 = empty_state()
+        s2.info_open = true
+        let b = zrowui_ui.AppSession.new<Msg>(app_config("Candy i2", 1080u32, 720u32))?
+        defer b.close()
+        b.mount(view_main(s2))
+        let _ = b.step_frame()?
+        assert b.box_of_test_id("info-menu") is .Some
+        assert b.box_of_test_id("info-ver") is .Some
+        assert b.box_of_test_id("info-agent") is .Some
+    }
+}
 test "project helpers trim and base paths" {
     assert trim_slash("/tmp/kiwi/") == "/tmp/kiwi"
     assert trim_slash("/") == "/"

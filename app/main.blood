@@ -22,6 +22,7 @@ pub enum Msg {
     PickModel(str),
     ToggleSide,
     RefreshList,
+    ToggleInfo,
     AddProject,
     ProjectPicked(str),
     HoverProject(str),
@@ -53,6 +54,7 @@ pub struct State {
     pub projects: Vec<ProjectRow>,
     pub hover_project: str,
     pub active_project: str,
+    pub info_open: bool,
 }
 
 pub fn empty_state() -> State {
@@ -62,7 +64,7 @@ pub fn empty_state() -> State {
         models: [], model: "", model_menu: false, repo: "",
         ctx_tokens: 0u64, ctx_window: 0u64, speed_tps: 0u64,
         newest: std.u64.MAX, side_collapsed: false,
-        projects: [], hover_project: "", active_project: "",
+        projects: [], hover_project: "", active_project: "", info_open: false,
     }
 }
 
@@ -410,10 +412,16 @@ pub fn update(mut s: State, move m: Msg, move ev: zrowui_ui.UiEvent, mut _desk: 
         .Input => s.input = ev.value.clone(),
         .ToggleModel => {
             if s.models.len() > 0u64 { s.model_menu = !s.model_menu }
+            s.info_open = false
+        }
+        .ToggleInfo => {
+            s.info_open = !s.info_open
+            s.model_menu = false
         }
         .PickModel(id) => {
             s.model = id.clone()
             s.model_menu = false
+            s.info_open = false
             for m in s.models {
                 if m.id == id { s.ctx_window = m.context }
             }
@@ -1059,8 +1067,8 @@ fn icon_btn(glyph: str, move msg: Msg, id: str, round: bool) -> zrowui_ui.View<M
         .flex_row().align_items(.Center).justify_content(.Center).size(26.0f32, 26.0f32).flex_shrink(0.0f32)
         .border_radius(13.0f32)
         .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
-        .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 190u8)))
-        .pressed(zrowui_ui.StateOverride.empty().alpha(0.85f32).bg(zrowui_ui.rgba(255u8, 255u8, 255u8, 150u8)))
+        .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 30u8)))
+        .pressed(zrowui_ui.StateOverride.empty().alpha(0.85f32).bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 48u8)))
     zrowui_ui.box_view<Msg>(look, [
         zrowui_ui.text<Msg>(glyph, zrowui_ui.Style.new().font_size(17.0f32).color(c_ink2())),
     ]).with_test_id(id).on_click(msg)
@@ -1073,8 +1081,8 @@ fn mini_btn(glyph: str, move msg: Msg, id: str) -> zrowui_ui.View<Msg> {
         .flex_row().align_items(.Center).justify_content(.Center).size(24.0f32, 24.0f32).flex_shrink(0.0f32)
         .border_radius(12.0f32)
         .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
-        .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(32u8, 31u8, 28u8, 22u8)))
-        .pressed(zrowui_ui.StateOverride.empty().alpha(0.8f32).bg(zrowui_ui.rgba(32u8, 31u8, 28u8, 34u8)))
+        .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 32u8)))
+        .pressed(zrowui_ui.StateOverride.empty().alpha(0.8f32).bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 50u8)))
     zrowui_ui.box_view<Msg>(look, [
         zrowui_ui.text<Msg>(glyph, zrowui_ui.Style.new().font_size(15.0f32).color(c_ink2())),
     ]).with_test_id(id).on_click(msg)
@@ -1165,7 +1173,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
             let hovered = s.hover_project == pr.path
             let active = s.active_project == pr.path
             let pk: Vec<zrowui_ui.View<Msg>> = []
-            pk.push(zrowui_ui.text<Msg>("▸", zrowui_ui.Style.new().font_size(13.0f32).color(c_muted()).flex_shrink(0.0f32)))
+            pk.push(zrowui_ui.text<Msg>("▸", zrowui_ui.Style.new().font_size(17.0f32).color(c_muted()).flex_shrink(0.0f32)))
             let name_style = if active {
                 zrowui_ui.Style.new().font_size(if narrow { 12.0f32 } else { 13.0f32 }).color(c_ink()).max_lines(1u32).ellipsis().flex_grow(1.0f32).min_width(0.0f32)
             } else {
@@ -1176,8 +1184,8 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
                 pk.push(mini_btn("＋", .NewSessionInProject(pr.path.clone()), "project-new-${i}").with_key("pnew-${i}"))
                 pk.push(mini_btn("×", .CloseProject(pr.path.clone()), "project-close-${i}").with_key("pclose-${i}"))
             }
-            let pstyle = zrowui_ui.Style.new().flex_row().align_items(.Center).gap(8.0f32).padding_xy(9.0f32, 7.0f32).border_radius(10.0f32)
-                .background_color(if active { zrowui_ui.rgba(255u8, 255u8, 255u8, 196u8) } else if hovered { zrowui_ui.rgba(255u8, 255u8, 255u8, 150u8) } else { zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8) })
+            let pstyle = zrowui_ui.Style.new().flex_row().align_items(.Center).gap(8.0f32).height(34.0f32).padding_left(9.0f32).padding_right(9.0f32).border_radius(10.0f32)
+                .background_color(if active { zrowui_ui.rgba(255u8, 255u8, 255u8, 210u8) } else if hovered { zrowui_ui.rgba(23u8, 23u8, 26u8, 20u8) } else { zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8) })
             let prow = zrowui_ui.row<Msg>(pstyle, pk).with_key("proj-${i}").with_test_id("project-${i}")
                 .on_click(.SelectProject(pr.path.clone()))
                 .on_hover(.HoverProject(pr.path.clone())).on_hover_end(.UnhoverProject(pr.path.clone()))
@@ -1250,7 +1258,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
     let bottom_kids: Vec<zrowui_ui.View<Msg>> = []
     bottom_kids.push(icon_btn("↻", .RefreshList, "refresh-list", true).with_key("ib-refresh"))
     bottom_kids.push(zrowui_ui.spacer<Msg>(1.0f32))
-    bottom_kids.push(icon_btn("◈", .ToggleModel, "side-model", false).with_key("ib-model"))
+    bottom_kids.push(icon_btn("⚙", .ToggleModel, "settings", false).with_key("ib-settings"))
     if s.running {
         bottom_kids.push(icon_btn("■", .Stop, "side-stop", false).with_key("ib-stop"))
     }
@@ -1314,7 +1322,7 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
     let model_chip = zrowui_ui.box_view<Msg>(
         zrowui_ui.Style.new().flex_row().align_items(.Center).height(26.0f32).padding_xy(8.0f32, 0.0f32).border_radius(8.0f32).gap(5.0f32)
             .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
-            .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 18u8)))
+            .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 28u8)))
             .pressed(zrowui_ui.StateOverride.empty().alpha(0.8f32)),
         [
             zrowui_ui.text<Msg>(model_label, zrowui_ui.Style.new().font_size(foot_font).color(c_muted()).no_wrap()),
@@ -1324,20 +1332,21 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
     let info_btn = zrowui_ui.box_view<Msg>(
         zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).size(24.0f32, 24.0f32).flex_shrink(0.0f32).border_radius(6.0f32)
-            .background_color(zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8))
-            .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 18u8))),
-        [zrowui_ui.text<Msg>("ⓘ", zrowui_ui.Style.new().font_size(16.0f32).color(c_muted()).no_wrap())],
-    ).with_key("composer-info")
+            .background_color(if s.info_open { zrowui_ui.rgba(23u8, 23u8, 26u8, 30u8) } else { zrowui_ui.rgba(255u8, 255u8, 255u8, 0u8) })
+            .hover(zrowui_ui.StateOverride.empty().bg(zrowui_ui.rgba(23u8, 23u8, 26u8, 30u8))),
+        [zrowui_ui.text<Msg>("ⓘ", zrowui_ui.Style.new().font_size(16.0f32).color(if s.info_open { c_ink() } else { c_muted() }).no_wrap())],
+    ).with_key("composer-info").with_test_id("info").on_click(.ToggleInfo)
+        .with_press_transition(zrowui_engine.Transition.none(), m_out(160u16))
     // Context ring gauge (track circle; fills with the accent once a turn has reported usage).
     let gauge_color = if s.ctx_window > 0u64 && s.ctx_tokens * 100u64 >= s.ctx_window * 70u64 { c_warn() } else if s.ctx_tokens > 0u64 { c_accent() } else { zrowui_ui.rgba(23u8, 23u8, 26u8, 36u8) }
     let gauge = zrowui_ui.box_view<Msg>(
-        zrowui_ui.Style.new().size(15.0f32, 15.0f32).flex_shrink(0.0f32).border_radius(7.5f32).border(2.0f32, gauge_color),
+        zrowui_ui.Style.new().size(16.0f32, 16.0f32).flex_shrink(0.0f32).border_radius(8.0f32).border(2.0f32, gauge_color),
         [],
     ).with_key("ctx-gauge")
     let speed_ink = if s.speed_tps > 0u64 { c_accent() } else { c_muted() }
     let speed_badge = zrowui_ui.box_view<Msg>(
         zrowui_ui.Style.new().flex_row().align_items(.Center).justify_content(.Center).height(24.0f32).padding_xy(2.0f32, 0.0f32).border_radius(6.0f32),
-        [zrowui_ui.text<Msg>("◔", zrowui_ui.Style.new().font_size(17.0f32).color(speed_ink).no_wrap())],
+        [zrowui_ui.text<Msg>("◔", zrowui_ui.Style.new().font_size(16.0f32).color(speed_ink).no_wrap())],
     ).with_key("speed-badge")
     let stats = zrowui_ui.row<Msg>(
         zrowui_ui.Style.new().flex_row().align_items(.Center).gap(4.0f32),
@@ -1405,6 +1414,42 @@ pub fn view_main_w(s: State, screen_w: f32) -> zrowui_ui.View<Msg> {
         [field, composer_toolbar],
     ).with_key("composer-box")
     let lower_kids: Vec<zrowui_ui.View<Msg>> = []
+    if s.info_open {
+        let info_rows: Vec<zrowui_ui.View<Msg>> = []
+        info_rows.push(zrowui_ui.row<Msg>(
+            zrowui_ui.Style.new().flex_row().align_items(.Center).gap(6.0f32),
+            [zrowui_ui.text<Msg>("Candy", zrowui_ui.Style.new().font_size(12.5f32).color(c_ink()).no_wrap())],
+        ).with_key("info-title"))
+        info_rows.push(zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().height(1.0f32).width_pct(100.0f32).background_color(c_hair()),
+            [],
+        ).with_key("info-div"))
+        info_rows.push(zrowui_ui.row<Msg>(
+            zrowui_ui.Style.new().flex_row().align_items(.Center).gap(16.0f32),
+            [
+                zrowui_ui.text<Msg>("版本", zrowui_ui.Style.new().font_size(12.0f32).color(c_muted()).no_wrap()),
+                zrowui_ui.spacer<Msg>(1.0f32),
+                zrowui_ui.text<Msg>(version_text(), zrowui_ui.Style.new().font_size(12.0f32).color(c_ink()).no_wrap()),
+            ],
+        ).with_key("info-ver").with_test_id("info-ver"))
+        info_rows.push(zrowui_ui.row<Msg>(
+            zrowui_ui.Style.new().flex_row().align_items(.Center).gap(16.0f32),
+            [
+                zrowui_ui.text<Msg>("Agent", zrowui_ui.Style.new().font_size(12.0f32).color(c_muted()).no_wrap()),
+                zrowui_ui.spacer<Msg>(1.0f32),
+                zrowui_ui.text<Msg>("kiwi 0.0.8", zrowui_ui.Style.new().font_size(12.0f32).color(c_ink()).no_wrap()),
+            ],
+        ).with_key("info-agent").with_test_id("info-agent"))
+        lower_kids.push(zrowui_ui.col<Msg>(
+            zrowui_ui.Style.new().flex_col().gap(7.0f32).width(196.0f32).padding(12.0f32).border_radius(12.0f32)
+                .position(.Absolute).left(0.0f32).bottom(110.0f32).z_index(20)
+                .background_color(zrowui_ui.rgba(250u8, 249u8, 246u8, 245u8)).backdrop_blur(24.0f32).backdrop_saturate(1.4f32)
+                .border(1.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 228u8))
+                .shadow(0.0f32, 1.0f32, 1.5f32, 0.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 150u8))
+                .shadow(0.0f32, 8.0f32, 24.0f32, 0.0f32, zrowui_ui.rgba(60u8, 56u8, 48u8, 44u8)),
+            move info_rows,
+        ).with_key("info-menu").with_test_id("info-menu"))
+    }
     if s.model_menu && s.models.len() > 0u64 {
         let opts: Vec<zrowui_ui.View<Msg>> = []
         for i in 0u64..s.models.len() {
