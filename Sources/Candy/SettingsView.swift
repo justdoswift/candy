@@ -51,7 +51,7 @@ struct SettingsOverlay: View {
                 Rectangle().fill(Theme.hair).frame(width: 1)
                 contentColumn
             }
-            .frame(width: 640, height: 440)
+            .frame(width: 760, height: 560)
             .clipShape(RoundedRectangle(cornerRadius: 18))
             .modifier(GlassSurface(radius: 18))
         }
@@ -385,7 +385,7 @@ struct SettingsOverlay: View {
     private var aboutPage: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                KiwiLogo(size: 34)
+                SweetLogo(size: 34)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Candy")
                         .font(.system(size: 14, weight: .semibold))

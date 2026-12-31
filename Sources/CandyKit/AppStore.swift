@@ -266,6 +266,27 @@ public final class AppStore: ObservableObject {
         }
     }
 
+    /// Sends a message into the run that is currently in flight (插队). The
+    /// message is shown immediately; kiwi injects it at the next turn boundary.
+    public func steer() {
+        guard state.running else { send(); return }
+        let raw = state.input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let atts = state.attachments
+        guard !raw.isEmpty || !atts.isEmpty else { return }
+        let sid = state.current
+        guard !sid.isEmpty else { return }
+        let payload = AttachmentBuilder.build(prompt: raw, attachments: atts)
+        state.input = ""
+        state.attachments = []
+        state.lines.append(Line(kind: .user, marker: "❯", text: payload.display))
+        state.newest = state.lines.count - 1
+        let c = sessionClient(sid)
+        let req = Wire.requestSteer(id: c.nextID(), session: sid, prompt: payload.prompt, images: payload.images)
+        if !c.steer(req) {
+            state.lines.append(Line(kind: .error, marker: "!", text: "插队发送失败：会话进程未运行"))
+        }
+    }
+
     /// Adds a picked or dropped file to the composer's attachment strip.
     public func addAttachment(path: String) {
         guard !path.isEmpty else { return }

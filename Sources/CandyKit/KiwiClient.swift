@@ -32,8 +32,12 @@ private final class SendBox: @unchecked Sendable {
     private var finished = false
     private let done = DispatchSemaphore(value: 0)
     private let onLine: (@Sendable (String) -> Void)?
+    /// Request id this box is waiting for; responses with other ids (steer
+    /// acknowledgements) must not finish it.
+    private let expectedID: Int?
 
-    init(onLine: (@Sendable (String) -> Void)? = nil) {
+    init(expectedID: Int? = nil, onLine: (@Sendable (String) -> Void)? = nil) {
+        self.expectedID = expectedID
         self.onLine = onLine
     }
 
@@ -60,7 +64,11 @@ private final class SendBox: @unchecked Sendable {
         }
         // Real kiwi emits compact JSON, but tolerate whitespace too.
         let isFinal = out.contains(where: { line in
-            line.contains("\"type\":\"response\"") || line.range(of: #"\"type\"\s*:\s*\"response\""#, options: .regularExpression) != nil
+            let isResponse = line.contains("\"type\":\"response\"") || line.range(of: #"\"type\"\s*:\s*\"response\""#, options: .regularExpression) != nil
+            guard isResponse else { return false }
+            guard let expectedID else { return true }
+            guard let obj = Wire.parse(line) else { return false }
+            return Wire.int(obj["id"]) == expectedID
         })
         if isFinal { finished = true }
         lines.append(contentsOf: out)
@@ -94,8 +102,12 @@ public final class KiwiClient: @unchecked Sendable {
     private var readerClosed = false
     private var pendingOut: [Data] = []
     private var cancelFlag = false
+    /// Ids of in-flight session.steer requests; their response lines are
+    /// consumed here instead of reaching the running send's box.
+    private var steerIDs: Set<Int> = []
     private let lock = NSLock()
     private let requestLock = NSLock()
+    private let writeLock = NSLock()
 
     public init(binary: String, env: [String: String] = ProcessInfo.processInfo.environment, versionLabel: String? = nil) {
         self.binary = binary
@@ -139,6 +151,27 @@ public final class KiwiClient: @unchecked Sendable {
         let id = nextRequestID
         nextRequestID += 1
         return id
+    }
+
+    /// Writes one request line to the running process without waiting for the
+    /// request lock, so a session.steer can be sent while session.send streams.
+    public func steer(_ request: String) -> Bool {
+        guard let obj = Wire.parse(request) else { return false }
+        let id = Wire.int(obj["id"])
+        guard id > 0 else { return false }
+        lock.lock()
+        guard let inP = inPipe, let p = process, p.isRunning else { lock.unlock(); return false }
+        steerIDs.insert(id)
+        lock.unlock()
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        do {
+            try inP.fileHandleForWriting.write(contentsOf: Data((request + "\n").utf8))
+        } catch {
+            lock.lock(); steerIDs.remove(id); lock.unlock()
+            return false
+        }
+        return true
     }
 
     public func cancel() {
@@ -235,6 +268,7 @@ public final class KiwiClient: @unchecked Sendable {
         readerBuffer = Data()
         readerClosed = false
         pendingOut.removeAll()
+        steerIDs.removeAll()
         lock.unlock()
         return inP
     }
@@ -248,18 +282,33 @@ public final class KiwiClient: @unchecked Sendable {
             readerBuffer.removeSubrange(0...nl)
             if !line.isEmpty { out.append(line) }
         }
-        let box = currentBox
-        if box == nil {
-            // No request is waiting yet: keep the lines for the next box.
-            for line in out { var d = line; d.append(10); pendingOut.append(d) }
-            lock.unlock()
-            return
-        }
         lock.unlock()
-        guard let box else { return }
         for line in out {
-            var d = line
-            d.append(10)
+            // Steer acknowledgements are routed here, never into the active send.
+            if let text = String(data: line, encoding: .utf8),
+               text.contains("\"type\":\"response\""), let obj = Wire.parse(text) {
+                let rid = Wire.int(obj["id"])
+                lock.lock()
+                let isSteer = steerIDs.remove(rid) != nil
+                let box = currentBox
+                if !isSteer && box == nil {
+                    var d = line; d.append(10); pendingOut.append(d); lock.unlock(); continue
+                }
+                lock.unlock()
+                if isSteer { continue }
+                guard let box else { continue }
+                var d = line; d.append(10)
+                box.feed(d)
+                continue
+            }
+            lock.lock()
+            let box = currentBox
+            if box == nil {
+                var d = line; d.append(10); pendingOut.append(d); lock.unlock(); continue
+            }
+            lock.unlock()
+            guard let box else { continue }
+            var d = line; d.append(10)
             box.feed(d)
         }
     }
@@ -273,6 +322,7 @@ public final class KiwiClient: @unchecked Sendable {
         outPipe = nil
         processCwd = nil
         readerClosed = true
+        steerIDs.removeAll()
         lock.unlock()
         box?.feed(nil)
     }
@@ -301,7 +351,8 @@ public final class KiwiClient: @unchecked Sendable {
         lock.lock()
         cancelFlag = false
         lock.unlock()
-        let box = SendBox(onLine: onLine)
+        let rid = Wire.parse(request).map { Wire.int($0["id"]) }
+        let box = SendBox(expectedID: rid, onLine: onLine)
         guard let inP = ensureProcess(workdir: workdir) else {
             return []
         }

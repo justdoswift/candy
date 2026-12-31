@@ -39,9 +39,8 @@ else
 fi
 printf '%s\n' "$KIWI_HEAD" > "$APP/Contents/Resources/bin/.kiwi-version"
 
-# App icon from the kiwi app icon (docs/kiwi-icon), falling back to the bundled kiwi mark.
-ICON_SRC="$ROOT/docs/kiwi-icon/preview/kiwi-green-1024.png"
-if [ ! -f "$ICON_SRC" ]; then ICON_SRC="$ROOT/Sources/Candy/Resources/kiwi.png"; fi
+# App icon from the bundled Sweet mark (iconset -> icns).
+ICON_SRC="$ROOT/Sources/Candy/Resources/sweet.png"
 if [ -f "$ICON_SRC" ] && command -v iconutil >/dev/null 2>&1; then
   ICONSET="$(mktemp -d)/Candy.iconset"
   mkdir -p "$ICONSET"

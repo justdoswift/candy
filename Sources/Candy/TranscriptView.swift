@@ -10,7 +10,7 @@ struct TranscriptView: View {
         if store.state.lines.isEmpty {
             Color.clear.frame(maxWidth: .infinity, minHeight: 1)
         } else {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(store.state.lines.enumerated()), id: \.element.id) { idx, ln in
                     let lastAssistant = store.state.lines.lastIndex(where: { $0.kind == .assistant })
                     LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, thinking: store.state.running && idx == store.state.lines.count - 1 && ln.kind == .assistant && ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
@@ -120,21 +120,21 @@ struct LineRowView: View, Equatable {
 
     private var padTop: CGFloat {
         switch line.kind {
-        case .user: return idx > 0 ? 24 : 0
+        case .user: return idx > 0 ? 12 : 0
         case .assistant:
-            if prevKind == .user { return 12 }
-            if prevKind == .assistant { return 16 }
-            if let p = prevKind, [.tool, .toolActive, .nested, .output, .meta, .hint, .error].contains(p) { return 16 }
+            if prevKind == .user { return 6 }
+            if prevKind == .assistant { return 8 }
+            if let p = prevKind, [.tool, .toolActive, .nested, .output, .meta, .hint, .error].contains(p) { return 8 }
             return 0
         case .tool, .toolActive:
-            if let p = prevKind, [.assistant, .user, .output, .nested, .hint].contains(p) { return 12 }
+            if let p = prevKind, [.assistant, .user, .output, .nested, .hint].contains(p) { return 6 }
             return 0
         case .output:
-            if let p = prevKind, [.tool, .toolActive, .nested].contains(p) { return 4 }
+            if let p = prevKind, [.tool, .toolActive, .nested].contains(p) { return 2 }
             return 0
-        case .meta: return 20
-        case .hint: return 4
-        case .error: return 12
+        case .meta: return 10
+        case .hint: return 2
+        case .error: return 6
         default: return 0
         }
     }
@@ -208,8 +208,8 @@ struct LineRowView: View, Equatable {
                     Rectangle()
                         .fill(Theme.hair)
                         .frame(height: 1)
-                        .padding(.top, 14)
-                        .padding(.bottom, 12)
+                        .padding(.top, 7)
+                        .padding(.bottom, 6)
                 }
                 HStack(alignment: .top, spacing: 6) {
                     Text(line.marker)

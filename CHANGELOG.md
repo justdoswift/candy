@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.9
+
+- 支持运行中插队：正在执行时输入框里写消息按 Enter（或点发送箭头）即可插入当前任务，kiwi 在下一轮边界把它交给模型；停止按钮仍在。
+- App 图标与「关于」页 logo 改回棒棒糖（Sweet 图标）。
+- 对话流消息与段落间距缩小一半。
+- 去掉右上角发布按钮。
+- 发送按钮空输入时禁用，有内容才显示 liquid glass 高亮。
+- 设置窗口尺寸由 640×440 调大到 760×560。
+- 内置 kiwi 升级到 0.0.12：serve 新增 session.steer 插队协议（运行中即时确认并在下一轮/工具结束后注入用户消息）。
+
+
 ## 0.0.8
 
 - 内置 kiwi 升级到 0.0.11：新增 `/thinking [level]` 思考强度切换（none/low/medium/high/max，请求带 reasoning_effort）、codemode 超时改为 150 秒、请求带 `User-Agent: kiwi/<版本>` 身份头（magpie 等网关识别为 kiwi）。

@@ -169,7 +169,7 @@ struct ComposerView: View {
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1...8)
                     .focused($focused)
-                    .onSubmit { store.send() }
+                    .onSubmit { if store.state.running { store.steer() } else { store.send() } }
                     .padding(.horizontal, 2)
                     .frame(minHeight: 24)
                 if showStatus {
@@ -376,28 +376,43 @@ struct ComposerView: View {
     }
 
     private var sendButton: some View {
-        Button {
-            if store.state.running { store.stop() } else { store.send() }
-        } label: {
-            ZStack {
-                if store.state.running {
-                    Image(systemName: "square.fill")
-                        .font(.system(size: 9))
-                        .foregroundStyle(Theme.ink)
-                } else {
+        HStack(spacing: 6) {
+            if store.state.running && store.state.canSend {
+                Button { store.steer() } label: {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(store.state.canSend ? Theme.accentInk : Theme.muted)
+                        .foregroundStyle(Theme.accentInk)
+                        .frame(width: 28, height: 28)
+                        .modifier(GlassSendCircle(active: true, running: false))
+                        .contentShape(Circle())
                 }
+                .buttonStyle(.plain)
+                .fastTooltip("插队发送（Enter）")
             }
-            .frame(width: 28, height: 28)
-            .modifier(GlassSendCircle(active: store.state.canSend, running: store.state.running))
-            .contentShape(Circle())
+            Button {
+                if store.state.running { store.stop() } else { store.send() }
+            } label: {
+                ZStack {
+                    if store.state.running {
+                        Image(systemName: "square.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Theme.ink)
+                    } else {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(store.state.canSend ? Theme.accentInk : Theme.muted)
+                    }
+                }
+                .frame(width: 28, height: 28)
+                .modifier(GlassSendCircle(active: store.state.canSend, running: store.state.running))
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!store.state.running && !store.state.canSend)
+            .fastTooltip(store.state.running ? "停止" : "发送")
         }
-        .buttonStyle(.plain)
         .animation(.easeOut(duration: 0.18), value: store.state.running)
         .animation(.easeOut(duration: 0.18), value: store.state.canSend)
-        .fastTooltip(store.state.running ? "停止" : "发送")
     }
 }
 
@@ -437,8 +452,10 @@ struct GlassSendCircle: ViewModifier {
         if #available(macOS 26.0, *), !SnapshotContext.isRendering {
             if active && !running {
                 content.glassEffect(.regular.tint(Theme.accent).interactive(), in: Circle())
-            } else {
+            } else if running {
                 content.glassEffect(.regular.interactive(), in: Circle())
+            } else {
+                content.background(Circle().fill(Theme.ink.opacity(0.05)))
             }
         } else {
             content.background(
@@ -517,7 +534,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.8"
+    static let version = "0.0.9"
 }
 
 /// Live run status rendered beside the composer without rebuilding the

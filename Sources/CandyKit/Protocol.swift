@@ -103,6 +103,19 @@ public enum Wire {
         encode(["id": id, "method": "session.load", "session": session])
     }
 
+    public static func requestSteer(id: Int, session: String, prompt: String, images: [String] = []) -> String {
+        var body: [String: Any] = [
+            "id": id,
+            "method": "session.steer",
+            "session": session,
+            "prompt": prompt,
+        ]
+        if !images.isEmpty {
+            body["images"] = images.joined(separator: "\n")
+        }
+        return encode(body)
+    }
+
     public static func requestSend(id: Int, session: String, prompt: String, maxTurns: Int, model: String, images: [String] = []) -> String {
         var body: [String: Any] = [
             "id": id,
