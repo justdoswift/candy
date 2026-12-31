@@ -24,7 +24,7 @@ fi
 
 KIWI_SRC="${KIWI_BIN_SOURCE:-}"
 if [ -z "$KIWI_SRC" ]; then
-  for cand in "$ROOT/../kiwi/build/kiwi" "$(command -v kiwi 2>/dev/null || true)"; do
+  for cand in "$ROOT/../kiwi/build/kiwi" "$HOME/Documents/coolweb/kiwi/build/kiwi" "$(command -v kiwi 2>/dev/null || true)"; do
     if [ -n "$cand" ] && [ -x "$cand" ]; then KIWI_SRC="$cand"; break; fi
   done
 fi
