@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "kinetic-cut-app-icons": {
+      "commit": "5b8003ebc676eaa20651bfa190469097ff0d8cdd",
+      "computedHash": "31d08f78a17b3dff94ed755fc2d3a995aa56879a43880fe1aa3181b1fe027e06",
+      "skillPath": "SKILL.md",
+      "source": "intobrand/kinetic-cut-app-icons",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
