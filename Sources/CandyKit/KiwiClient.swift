@@ -98,9 +98,17 @@ public final class KiwiClient: @unchecked Sendable {
     }
 
     public func cancel() {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         cancelFlag = true
-        if let p = process, p.isRunning { p.terminate() }
+        let p = process
+        lock.unlock()
+        guard let p, p.isRunning else { return }
+        p.terminate()
+        // A kiwi stuck inside a long codemode script can ignore SIGTERM;
+        // escalate so stop always takes effect promptly.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.2) {
+            if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+        }
     }
 
     private func makeProcess(workdir: String) -> Process {
@@ -180,6 +188,9 @@ public final class KiwiClient: @unchecked Sendable {
         }
         outPipe.fileHandleForReading.readabilityHandler = nil
         if p.isRunning { p.terminate() }
+        let deadline = Date().addingTimeInterval(1.5)
+        while p.isRunning && Date() < deadline { usleep(50_000) }
+        if p.isRunning { kill(p.processIdentifier, SIGKILL) }
         p.waitUntilExit()
         lock.lock()
         let wasCancelled = cancelFlag

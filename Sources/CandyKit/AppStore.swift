@@ -11,6 +11,7 @@ public final class AppStore: ObservableObject {
     public let appVersion: String
     private var creatingProject: String = ""
     private var queuedImages: [String] = []
+    private var stopRequested: Bool = false
     @Published public var updateStatus: UpdateStatus = .idle
     /// Called when a run finishes with the session id, its title and the last
     /// assistant reply (used for the completion notification).
@@ -211,6 +212,7 @@ public final class AppStore: ObservableObject {
         state.input = ""
         state.attachments = []
         state.todos = []
+        stopRequested = false
         state.lines.append(Line(kind: .user, marker: "❯", text: payload.display))
         state.lines.append(Line(kind: .assistant, marker: " ", text: ""))
         state.newest = state.lines.count - 2
@@ -296,7 +298,23 @@ public final class AppStore: ObservableObject {
     public func stop() {
         guard state.running else { return }
         state.status = .stopping
+        stopRequested = true
         client.cancel()
+    }
+
+    private func finishCancelled() {
+        stopRequested = false
+        state.running = false
+        state.status = .stopped
+        state.activity = ""
+        state.runStartedAt = nil
+        state.pending = .none
+        state.toolCounts = ToolCounts()
+        state.toolName = ""
+        state.thinkingTokens = 0
+        state.thinkCJK = 0
+        state.thinkOther = 0
+        state.lines.append(Line(kind: .hint, marker: " ", text: "已停止"))
     }
 
     public func openSettings(_ tab: SettingsTab = .theme) {
@@ -444,6 +462,10 @@ public final class AppStore: ObservableObject {
     private func handleLine(_ raw: String) {
         guard let obj = Wire.parse(raw) else { return }
         let ty = Wire.string(obj["type"])
+        if ty == "cancelled" {
+            finishCancelled()
+            return
+        }
         if ty == "response" {
             let ok = Wire.bool(obj["ok"], fallback: false)
             let p = state.pending
@@ -475,6 +497,10 @@ public final class AppStore: ObservableObject {
                     state.queuedPrompt = ""
                     let imgs = queuedImages
                     queuedImages = []
+                    if stopRequested {
+                        finishCancelled()
+                        return
+                    }
                     state.pending = .send
                     state.running = true
                     state.status = .running
