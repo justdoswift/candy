@@ -97,10 +97,32 @@ public final class KiwiClient: @unchecked Sendable {
     private let lock = NSLock()
     private let requestLock = NSLock()
 
-    public init(binary: String, env: [String: String] = ProcessInfo.processInfo.environment, versionLabel: String = "kiwi 0.0.8") {
+    public init(binary: String, env: [String: String] = ProcessInfo.processInfo.environment, versionLabel: String? = nil) {
         self.binary = binary
         self.env = env
-        self.versionLabel = versionLabel
+        self.versionLabel = versionLabel ?? KiwiClient.bundledVersion(binary: binary)
+    }
+
+    /// Reads the version stamped next to the binary at build time
+    /// (.kiwi-version), falling back to a plain label for dev binaries.
+    public static func bundledVersion(binary: String) -> String {
+        let dir = (binary as NSString).deletingLastPathComponent
+        if !dir.isEmpty {
+            let file = (dir as NSString).appendingPathComponent(".kiwi-version")
+            if let text = try? String(contentsOfFile: file, encoding: .utf8) {
+                let v = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if v.lowercased().hasPrefix("kiwi") { return v }
+                if !v.isEmpty { return "kiwi \(v)" }
+            }
+        }
+        return "kiwi 0.0.9"
+    }
+
+    /// PID of the live kiwi process, if any.
+    public var pid: Int32? {
+        lock.lock(); defer { lock.unlock() }
+        guard let p = process, p.isRunning else { return nil }
+        return p.processIdentifier
     }
 
     deinit {
@@ -160,7 +182,7 @@ public final class KiwiClient: @unchecked Sendable {
 
     /// Convenience blocking call used for one-shot bootstrap queries.
     public func call(_ request: String, workdir: String = "") async -> String {
-        let lines = await send(request, workdir: workdir)
+        let lines = await send(request, workdir: workdir.isEmpty ? nil : workdir)
         return lines.last ?? ""
     }
 

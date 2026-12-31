@@ -7,14 +7,17 @@ public struct ResourceRow: Identifiable, Sendable, Equatable {
     public let pid: Int32
     public let memoryBytes: Int64
     public let cpuPercent: Double
+    /// Human label for this process (session title, or 控制 for the control plane).
+    public let label: String
 
-    public init(id: String, name: String, role: String, pid: Int32, memoryBytes: Int64, cpuPercent: Double) {
+    public init(id: String, name: String, role: String, pid: Int32, memoryBytes: Int64, cpuPercent: Double, label: String = "") {
         self.id = id
         self.name = name
         self.role = role
         self.pid = pid
         self.memoryBytes = memoryBytes
         self.cpuPercent = cpuPercent
+        self.label = label
     }
 }
 
@@ -34,10 +37,10 @@ public struct ResourceSnapshot: Sendable, Equatable {
 
 /// Samples Candy's own process plus its descendants (kiwi serve) from `ps`.
 public enum ResourceSampler {
-    public static func sample() async -> ResourceSnapshot {
+    public static func sample(labels: [Int32: String] = [:]) async -> ResourceSnapshot {
         let selfPID = ProcessInfo.processInfo.processIdentifier
         let output = await runPS()
-        return parse(psOutput: output, selfPID: selfPID)
+        return parse(psOutput: output, selfPID: selfPID, labels: labels)
     }
 
     private static func runPS() async -> String {
@@ -83,7 +86,7 @@ public enum ResourceSampler {
         return out
     }
 
-    public static func parse(psOutput: String, selfPID: Int32) -> ResourceSnapshot {
+    public static func parse(psOutput: String, selfPID: Int32, labels: [Int32: String] = [:]) -> ResourceSnapshot {
         let procs = parseProcs(psOutput)
         guard !procs.isEmpty else { return .empty }
         let byPID = Dictionary(uniqueKeysWithValues: procs.map { ($0.pid, $0) })
@@ -143,7 +146,8 @@ public enum ResourceSampler {
                 role: "CLI",
                 pid: g.pid,
                 memoryBytes: g.mem,
-                cpuPercent: g.cpu
+                cpuPercent: g.cpu,
+                label: labels[g.pid] ?? ""
             )
         }
         let rows = [app] + childRows

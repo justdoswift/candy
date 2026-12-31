@@ -108,6 +108,13 @@ struct ResourcePanel: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         if row.role == "CLI" {
+                            if !row.label.isEmpty {
+                                Text(row.label)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(Theme.muted)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
                             Text("\(row.pid)")
                                 .font(.system(size: 9.5, design: .monospaced))
                                 .foregroundStyle(Theme.muted)

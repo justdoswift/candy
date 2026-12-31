@@ -22,7 +22,6 @@ public final class AppStore: ObservableObject {
         case list
         case new
         case newForSend
-        case load(String)
     }
     private var controlPending: ControlPending = .none
     @Published public var updateStatus: UpdateStatus = .idle
@@ -175,7 +174,8 @@ public final class AppStore: ObservableObject {
         if let first = state.sessions.first {
             state.current = first.id
             applyProject(for: first.id)
-            let r2 = await client.call(Wire.requestLoad(id: 2, session: first.id))
+            let sc = sessionClient(first.id)
+            let r2 = await sc.call(Wire.requestLoad(id: 2, session: first.id))
             if let obj = Wire.parse(r2) {
                 state.lines = Wire.messages(fromResponse: obj)
                 state.newAssistantLine = false
@@ -300,18 +300,19 @@ public final class AppStore: ObservableObject {
     }
 
     /// Switches the visible session. Runs keep streaming in their own runtime
-    /// and process, so switching never blocks on a running session.
+    /// and process, so switching never blocks on a running session. Opening a
+    /// session also spawns its own kiwi process (visible in the resource panel).
     public func open(_ id: String) {
         guard id != state.current else { return }
         state.current = id
         applyProject(for: id)
         state.autoScroll = true
+        let c = sessionClient(id)
         if !state.running {
             state.pending = .load
-            controlPending = .load(id)
-            let req = Wire.requestLoad(id: client.nextID(), session: id)
+            let req = Wire.requestLoad(id: c.nextID(), session: id)
             let box = self
-            Task.detached { await box.run(req) }
+            Task.detached { await box.runSession(req, session: id, client: c, kind: .load) }
         }
     }
 
@@ -326,6 +327,17 @@ public final class AppStore: ObservableObject {
         }
     }
 
+    /// Maps live kiwi PIDs to readable labels: the session title, or 控制 for
+    /// the shared control-plane process.
+    private func resourceLabels() -> [Int32: String] {
+        var out: [Int32: String] = [:]
+        for (sid, c) in sessionClients {
+            if let p = c.pid { out[p] = title(for: sid) }
+        }
+        if let p = client.pid { out[p] = "控制" }
+        return out
+    }
+
     public func toggleResources() {
         state.resourceOpen.toggle()
         state.settingsOpen = false
@@ -335,7 +347,8 @@ public final class AppStore: ObservableObject {
             resourceTask?.cancel()
             resourceTask = Task { [weak self] in
                 while !Task.isCancelled {
-                    let snap = await ResourceSampler.sample()
+                    let labels = self?.resourceLabels() ?? [:]
+                    let snap = await ResourceSampler.sample(labels: labels)
                     guard let self, !Task.isCancelled else { break }
                     self.resourceSnapshot = snap
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -489,21 +502,21 @@ public final class AppStore: ObservableObject {
 
     /// A session run on its own kiwi process, so runs in different sessions
     /// stream in parallel.
-    private func runSession(_ request: String, session sid: String, client c: KiwiClient) async {
+    private func runSession(_ request: String, session sid: String, client c: KiwiClient, kind: Pending = .send) async {
         let buffer = LineBuffer()
         let flusher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 33_000_000)
                 let lines = buffer.drain()
                 guard let self else { return }
-                for raw in lines { self.handleSessionLine(raw, session: sid) }
+                for raw in lines { self.handleSessionLine(raw, session: sid, kind: kind) }
             }
         }
         _ = await c.sendStreaming(request) { raw in
             buffer.append(raw)
         }
         flusher.cancel()
-        for raw in buffer.drain() { handleSessionLine(raw, session: sid) }
+        for raw in buffer.drain() { handleSessionLine(raw, session: sid, kind: kind) }
     }
 
     /// Lazily creates the persistent kiwi process for a session.
@@ -543,6 +556,7 @@ public final class AppStore: ObservableObject {
                     state.runtimes.removeValue(forKey: "")
                     state.current = sid
                     registerNewSession(sid)
+                    _ = sessionClient(sid)
                 }
             }
             controlPending = .list
@@ -551,16 +565,6 @@ public final class AppStore: ObservableObject {
             Task.detached { await box.run(req) }
         case .newForSend:
             handleNewForSend(obj, ok: ok)
-        case .load(let target):
-            if ok {
-                var rt = state.runtimes[target] ?? SessionRuntime()
-                if !rt.running {
-                    rt.lines = Wire.messages(fromResponse: obj)
-                    rt.newest = -1
-                    rt.newAssistantLine = false
-                    state.runtimes[target] = rt
-                }
-            }
         case .none:
             break
         }
@@ -614,7 +618,7 @@ public final class AppStore: ObservableObject {
 
     /// Applies one streaming line to a session's runtime (and therefore to the
     /// visible state when that session is the current one).
-    private func handleSessionLine(_ raw: String, session sid: String) {
+    private func handleSessionLine(_ raw: String, session sid: String, kind: Pending = .send) {
         guard let obj = Wire.parse(raw) else { return }
         let ty = Wire.string(obj["type"])
         var rt = state.runtimes[sid] ?? SessionRuntime()
@@ -635,6 +639,16 @@ public final class AppStore: ObservableObject {
         }
         if ty == "response" {
             let ok = Wire.bool(obj["ok"], fallback: false)
+            if kind == .load {
+                if rt.pending == .load { rt.pending = .none }
+                if ok, !rt.running {
+                    rt.lines = Wire.messages(fromResponse: obj)
+                    rt.newest = -1
+                    rt.newAssistantLine = false
+                }
+                state.runtimes[sid] = rt
+                return
+            }
             rt.running = false
             rt.status = ok ? .ready : .error
             rt.activity = ""

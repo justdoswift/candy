@@ -34,7 +34,8 @@ if [ -z "$KIWI_SRC" ] || [ ! -x "$KIWI_SRC" ]; then
 else
   cp "$KIWI_SRC" "$APP/Contents/Resources/bin/kiwi"
   chmod +x "$APP/Contents/Resources/bin/kiwi"
-  KIWI_HEAD="$(printf '%s' "$KIWI_SRC" | sed 's|.*/||')"
+  KIWI_HEAD="$("$KIWI_SRC" --version 2>/dev/null | head -1 || true)"
+  if [ -z "$KIWI_HEAD" ]; then KIWI_HEAD="kiwi"; fi
 fi
 printf '%s\n' "$KIWI_HEAD" > "$APP/Contents/Resources/bin/.kiwi-version"
 
