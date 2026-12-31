@@ -61,29 +61,17 @@ enum FontRegistrar {
 /// Gexi's reading typeface: JetBrains Mono for Latin, TsangerJinKai02 for
 /// Chinese (PingFang SC when the licensed font is missing).
 enum ReadingFont {
+    /// System reading font (the original Candy look): SF Pro for Latin and
+    /// PingFang for Chinese, monospaced only for code.
     static func latin(size: CGFloat, weight: Font.Weight = .regular, italic: Bool = false, mono: Bool = false) -> Font {
-        var font: Font
-        if !mono, FontRegistrar.hasMonoFont {
-            let bold = weight == .bold || weight == .semibold
-            font = .custom(bold ? FontRegistrar.jetBrainsBoldFamily : FontRegistrar.jetBrainsFamily, size: size)
-        } else {
-            font = .system(size: size, weight: weight, design: .monospaced)
-        }
+        var font: Font = mono
+            ? .system(size: size, weight: weight, design: .monospaced)
+            : .system(size: size, weight: weight)
         if italic { font = font.italic() }
         return font
     }
 
     static func chinese(size: CGFloat, weight: Font.Weight = .regular, italic: Bool = false) -> Font {
-        // TsangerJinKai02 ships a single regular face; bold Chinese falls back
-        // to PingFang SC Semibold (the same fallback Gexi uses for emphasis).
-        if weight == .regular || weight == .medium {
-            var font: Font = FontRegistrar.hasChineseFont
-                ? .custom(FontRegistrar.chineseFamily, size: size)
-                : .system(size: size)
-            if weight == .medium { font = font.weight(.medium) }
-            if italic { font = font.italic() }
-            return font
-        }
         var font: Font = .system(size: size, weight: weight)
         if italic { font = font.italic() }
         return font
