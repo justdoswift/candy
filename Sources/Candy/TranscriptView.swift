@@ -124,23 +124,28 @@ struct LineRowView: View, Equatable {
             && lhs.themeID == rhs.themeID
     }
 
+    /// Sweet TUI separates neighbouring main-column blocks with exactly one
+    /// blank row (contentGapY = 1). One blank line of Candy's reading text
+    /// (font 15 + 7pt line spacing) is a 26pt line pitch, so a block gap is
+    /// two line pitches: the base line height (19pt) plus padTop and the
+    /// VStack's 2pt spacing must add up to 52pt.
     private var padTop: CGFloat {
         switch line.kind {
-        case .user: return idx > 0 ? 12 : 0
+        case .user: return idx > 0 ? 31 : 0
         case .assistant:
-            if prevKind == .user { return 6 }
-            if prevKind == .assistant { return 8 }
-            if let p = prevKind, [.tool, .toolActive, .nested, .output, .meta, .hint, .error].contains(p) { return 8 }
+            if prevKind == .user { return 26 }
+            if prevKind == .assistant { return 31 }
+            if let p = prevKind, [.tool, .toolActive, .nested, .output, .meta, .hint, .error].contains(p) { return 31 }
             return 0
         case .tool, .toolActive:
-            if let p = prevKind, [.assistant, .user, .output, .nested, .hint].contains(p) { return 6 }
+            if let p = prevKind, [.assistant, .user, .output, .nested, .hint].contains(p) { return 24 }
             return 0
         case .output:
             if let p = prevKind, [.tool, .toolActive, .nested].contains(p) { return 2 }
             return 0
-        case .meta: return 10
+        case .meta: return 29
         case .hint: return 2
-        case .error: return 6
+        case .error: return 24
         default: return 0
         }
     }
