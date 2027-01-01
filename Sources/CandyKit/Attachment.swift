@@ -45,12 +45,29 @@ public struct BackgroundJob: Sendable, Equatable {
     /// running | done | failed
     public var state: String
     public var exitCode: Int?
+    /// File kiwi writes the exit code to when the job exits (optional).
+    public var statusPath: String?
 
-    public init(pid: String, command: String, state: String, exitCode: Int? = nil) {
+    public init(pid: String, command: String, state: String, exitCode: Int? = nil, statusPath: String? = nil) {
         self.pid = pid
         self.command = command
         self.state = state
         self.exitCode = exitCode
+        self.statusPath = statusPath
+    }
+
+    /// Applies the status file written by kiwi when the background job exits.
+    /// Covers jobs whose completion event never reached the client (for
+    /// example the kiwi process exited right after the turn ended).
+    public func reconciledWithStatusFile() -> BackgroundJob {
+        guard state == "running", let path = statusPath, !path.isEmpty else { return self }
+        guard let raw = try? String(contentsOfFile: path, encoding: .utf8) else { return self }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let code = Int(trimmed) else { return self }
+        var job = self
+        job.state = code == 0 ? "done" : "failed"
+        job.exitCode = code
+        return job
     }
 }
 

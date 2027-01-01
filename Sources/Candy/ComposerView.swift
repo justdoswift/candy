@@ -11,10 +11,16 @@ struct ComposerView: View {
     @State private var hoveredModelRow: String?
     @State private var keyMonitor: Any?
     @State private var mouseMonitor: Any?
-    @State private var menuHovering = false
     @State private var commandMenuOpen = false
-    @State private var commandMenuHovering = false
+    /// Frames (in RootView's "root" space) used by the mouse monitor to tell
+    /// whether a click landed inside the open command menu or on its chip.
+    /// A plain .onHover on the menu overlay swallowed clicks on the chip
+    /// (the overlay's un-offset layout frame sat on top of it), so the chip
+    /// could not toggle the menu closed again.
+    @State private var commandMenuFrame: CGRect = .zero
+    @State private var commandChipFrame: CGRect = .zero
     @State private var hoveredOption: String?
+    @StateObject private var activityLine = ActivityLineModel()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -101,6 +107,7 @@ struct ComposerView: View {
             if let m = mouseMonitor { NSEvent.removeMonitor(m) }
             mouseMonitor = nil
         }
+        .onChange(of: store.state.activity, initial: true) { _, new in activityLine.update(new) }
         .onChange(of: store.state.attachRequest) { _, _ in pickFiles() }
     }
 
@@ -115,13 +122,16 @@ struct ComposerView: View {
             }
             return event
         }
-        // Any click outside the open model menu closes it.
+        // Any click outside the open command menu closes it.
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
-            // The model chip owns its open/close toggle; other surfaces
-            // (background tap, transcript tap, actions) close the menu, so the
-            // monitor must not race the chip's Button action on mouse-down.
-            if commandMenuOpen, !commandMenuHovering {
-                commandMenuOpen = false
+            if commandMenuOpen {
+                let winH = event.window?.contentView?.bounds.height ?? 0
+                let pt = CGPoint(x: event.locationInWindow.x, y: winH - event.locationInWindow.y)
+                // The chip owns its toggle and the menu owns its rows: neither
+                // should be closed here before SwiftUI delivers the click.
+                if !commandMenuFrame.contains(pt) && !commandChipFrame.contains(pt) {
+                    commandMenuOpen = false
+                }
             }
             return event
         }
@@ -256,21 +266,30 @@ struct ComposerView: View {
     }
 
     /// Frozen status line pinned above the input box while a run is in flight:
-    /// 12px, left-aligned, never inside the placeholder.
+    /// 12px, left-aligned, never inside the placeholder. The label is paced by
+    /// `activityLine` (each step stays at least ~0.9s) and cross-fades on switch.
     private var runningStatusLine: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            Text(RunningStatusText.format(
-                activity: store.state.activity,
-                startedAt: store.state.runStartedAt,
-                thinkingTokens: store.state.thinkingTokens,
-                now: context.date
-            ))
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.muted)
-            .lineLimit(1)
-            .truncationMode(.tail)
+            ZStack(alignment: .leading) {
+                Text(RunningStatusText.format(
+                    activity: activityLine.shown,
+                    startedAt: store.state.runStartedAt,
+                    thinkingTokens: store.state.thinkingTokens,
+                    now: context.date
+                ))
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.muted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .id(activityLine.shown)
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .offset(y: 3)),
+                    removal: .opacity.combined(with: .offset(y: -3))
+                ))
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 2)
+            .animation(.easeInOut(duration: 0.22), value: activityLine.shown)
         }
     }
 
@@ -356,12 +375,28 @@ struct ComposerView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .background(GeometryReader { geo in
+                Color.clear
+                    .onAppear { commandChipFrame = geo.frame(in: .named("root")) }
+                    .onChange(of: geo.frame(in: .named("root"))) { _, n in commandChipFrame = n }
+            })
             .overlay(alignment: .topLeading) {
                 if commandMenuOpen && hasMenu && !SnapshotContext.isRendering {
                     commandMenu(cmd: cmd, options: SlashCommands.options(cmd: cmd, state: store.state))
                         .fixedSize(horizontal: false, vertical: true)
                         .offset(x: -8, y: -(ComposerView.menuHeight(rows: min(8, optionCount)) + 8))
-                        .onHover { commandMenuHovering = $0 }
+                        .background(GeometryReader { geo in
+                            // `.offset` is a render transform, so the geometry
+                            // here is the un-offset layout box: shift it by the
+                            // same offset to get the on-screen menu rect.
+                            let shift = -(ComposerView.menuHeight(rows: min(8, optionCount)) + 8)
+                            let f = geo.frame(in: .named("root"))
+                            Color.clear
+                                .onAppear { commandMenuFrame = f.offsetBy(dx: -8, dy: shift) }
+                                .onChange(of: geo.frame(in: .named("root"))) { _, n in
+                                    commandMenuFrame = n.offsetBy(dx: -8, dy: shift)
+                                }
+                        })
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
                         .zIndex(6)
                 }
@@ -514,7 +549,6 @@ struct ComposerView: View {
                         ComposerView.modelMenu(store, hoveredModelRow: $hoveredModelRow)
                             .fixedSize(horizontal: false, vertical: true)
                             .offset(x: -6, y: -(ComposerView.menuHeight(rows: store.state.models.count) + 8))
-                            .onHover { menuHovering = $0 }
                             .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
                             .zIndex(5)
                     }
@@ -792,8 +826,43 @@ struct InfoPopup: View {
     }
 }
 
+/// Bridges `ActivityPacer` into SwiftUI: publishes the paced label and
+/// re-checks it when the dwell deadline passes.
+@MainActor
+final class ActivityLineModel: ObservableObject {
+    @Published private(set) var shown: String = ""
+    private var pacer = ActivityPacer()
+    private var pending: Task<Void, Never>?
+
+    func update(_ target: String) {
+        if let delay = pacer.update(target, now: Date()) {
+            pending?.cancel()
+            let ns = UInt64(max(0, delay) * 1_000_000_000)
+            pending = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: ns)
+                guard !Task.isCancelled else { return }
+                self?.update(target)
+            }
+            return
+        }
+        pending?.cancel()
+        pending = nil
+        if shown != pacer.shown {
+            // Defer the publish: update() is also called from
+            // .onChange(initial: true) while SwiftUI is still evaluating the
+            // view, and publishing there triggers "Publishing changes from
+            // within view updates is not allowed".
+            let next = pacer.shown
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.shown != next else { return }
+                self.shown = next
+            }
+        }
+    }
+}
+
 enum CandyVersion {
-    static let version = "0.0.42"
+    static let version = "0.0.43"
 }
 
 /// Formats the frozen running status line above the input box (12px, left-aligned):
@@ -886,46 +955,51 @@ struct TodoPanel: View {
 struct BackgroundPanel: View {
     let jobs: [BackgroundJob]
 
-    private var running: Int { jobs.filter { $0.state == "running" }.count }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "gearshape.2")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.muted)
-                Text("后台任务")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.ink2)
-                Text(running > 0 ? "\(running) 运行中 · \(jobs.count)" : "\(jobs.count)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.muted)
-                Spacer(minLength: 0)
-            }
-            ForEach(Array(jobs.enumerated()), id: \.offset) { _, j in
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: icon(j.state))
+        // Re-read status files once a second so a job that finished while no
+        // event arrived (kiwi exited, wait_pid never called) still flips to
+        // done/failed instead of staying "运行中".
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let shown = jobs.map { $0.reconciledWithStatusFile() }
+            let running = shown.filter { $0.state == "running" }.count
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "gearshape.2")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.muted)
+                    Text("后台任务")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.ink2)
+                    Text(running > 0 ? "\(running) 运行中 · \(shown.count)" : "\(shown.count)")
                         .font(.system(size: 11))
-                        .foregroundStyle(stateColor(j.state))
-                        .frame(width: 14, alignment: .leading)
-                    Text(label(j))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(j.state == "running" ? Theme.ink : Theme.ink2)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .foregroundStyle(Theme.muted)
                     Spacer(minLength: 0)
-                    if let code = j.exitCode, j.state != "running" {
-                        Text(code == 0 ? "完成" : "退出 \(code)")
+                }
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, j in
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: icon(j.state))
                             .font(.system(size: 11))
-                            .foregroundStyle(Theme.muted)
+                            .foregroundStyle(stateColor(j.state))
+                            .frame(width: 14, alignment: .leading)
+                        Text(label(j))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(j.state == "running" ? Theme.ink : Theme.ink2)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        if let code = j.exitCode, j.state != "running" {
+                            Text(code == 0 ? "完成" : "退出 \(code)")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.muted)
+                        }
                     }
                 }
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(GlassSurface(radius: 16))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(GlassSurface(radius: 16))
     }
 
     private func icon(_ state: String) -> String {

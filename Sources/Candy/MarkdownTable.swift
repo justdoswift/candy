@@ -108,6 +108,9 @@ struct MarkdownTableLayout: Layout {
 struct MarkdownTableView: View {
     let headers: [String]
     let rows: [[String]]
+    /// Theme identity: cells bake theme colours, so a theme switch must
+    /// re-evaluate this view instead of reusing the previous theme's ink.
+    var themeID: String = ""
 
     private var codeSize: CGFloat { Theme.readingSize * 0.9 }
 

@@ -75,13 +75,15 @@ public enum EventReducer {
         case "background.start":
             let pid = Wire.string(object["pid"])
             let command = Wire.string(object["command"])
+            let statusPath = Wire.string(object["status_path"])
             if !pid.isEmpty {
                 if let idx = s.backgroundJobs.firstIndex(where: { $0.pid == pid }) {
                     s.backgroundJobs[idx].command = command
                     s.backgroundJobs[idx].state = "running"
                     s.backgroundJobs[idx].exitCode = nil
+                    if !statusPath.isEmpty { s.backgroundJobs[idx].statusPath = statusPath }
                 } else {
-                    s.backgroundJobs.append(BackgroundJob(pid: pid, command: command, state: "running"))
+                    s.backgroundJobs.append(BackgroundJob(pid: pid, command: command, state: "running", statusPath: statusPath.isEmpty ? nil : statusPath))
                 }
             }
         case "background.update":
@@ -89,12 +91,14 @@ public enum EventReducer {
             let rawState = Wire.string(object["state"])
             let state = rawState.isEmpty ? "done" : rawState
             let code: Int? = object["exit_code"] == nil ? nil : Wire.int(object["exit_code"])
+            let statusPath = Wire.string(object["status_path"])
             if !pid.isEmpty {
                 if let idx = s.backgroundJobs.firstIndex(where: { $0.pid == pid }) {
                     s.backgroundJobs[idx].state = state
                     if let code { s.backgroundJobs[idx].exitCode = code }
+                    if !statusPath.isEmpty { s.backgroundJobs[idx].statusPath = statusPath }
                 } else {
-                    s.backgroundJobs.append(BackgroundJob(pid: pid, command: "", state: state, exitCode: code))
+                    s.backgroundJobs.append(BackgroundJob(pid: pid, command: "", state: state, exitCode: code, statusPath: statusPath.isEmpty ? nil : statusPath))
                 }
             }
         case "turn.end":

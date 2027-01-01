@@ -36,7 +36,7 @@ struct TranscriptView: View {
                 // will stream in; rendering it would leave a blank block
                 // between the user's message and the loading dots.
                 if !(ln.kind == .assistant && ln.text.isEmpty) {
-                    LineRowView(line: ln, prevKind: idx > 0 ? lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
+                    LineRowView(line: ln, prevKind: idx > 0 ? lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.current.id)
                         .equatable()
                 }
             }
@@ -344,7 +344,7 @@ struct LineRowView: View, Equatable {
 
     @ViewBuilder private var content: some View {
         if line.kind == .assistant {
-            MarkdownTextView(text: line.text, streaming: streaming, highlight: fresh && highlight)
+            MarkdownTextView(text: line.text, themeID: themeID, streaming: streaming, highlight: fresh && highlight)
         } else if line.kind == .tool || line.kind == .toolActive {
             // Sweet-style one-line tool summary (运行了 1 个命令，查看了 2 个文件 …).
             Text(line.text)

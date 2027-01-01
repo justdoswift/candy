@@ -48,18 +48,21 @@ private final class SettingsModel: ObservableObject {
     private var cancellable: AnyCancellable?
 
     init(store: AppStore) {
-        snap = SettingsModel.makeSnap(store)
-        cancellable = store.$state.sink { [weak self] _ in
+        snap = SettingsModel.makeSnap(store, state: store.state)
+        // @Published emits in willSet, so store.state still holds the OLD
+        // value inside the sink. Read the value handed to the closure instead
+        // — reading store.state here left snap one update behind, so the
+        // first click on a settings tab appeared to do nothing.
+        cancellable = store.$state.sink { [weak self] newState in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let next = SettingsModel.makeSnap(store)
+                let next = SettingsModel.makeSnap(store, state: newState)
                 if next != self.snap { self.snap = next }
             }
         }
     }
 
-    static func makeSnap(_ store: AppStore) -> SettingsSnap {
-        let s = store.state
+    static func makeSnap(_ store: AppStore, state s: AppState) -> SettingsSnap {
         var snap = SettingsSnap()
         snap.tab = s.settingsTab
         snap.archived = s.archivedSessions

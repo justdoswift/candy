@@ -535,6 +535,9 @@ enum CodeSyntax {
 /// drag selection flows across paragraphs, lists and code blocks.
 struct MarkdownTextView: View {
     let text: String
+    /// Theme identity: colours are baked into the cached AttributedString, so
+    /// without this input a theme switch left the old ink on screen.
+    var themeID: String = ""
     /// True while the assistant is still streaming this message. Once reveal
     /// starts it keeps catching up on its own even after the run ends, so a
     /// burst of deltas that all arrive at once still reads as streaming.
@@ -611,7 +614,7 @@ struct MarkdownTextView: View {
                 Text(slice(a, visible)).lineSpacing(7)
             }
         case .table(let headers, let rows):
-            MarkdownTableView(headers: headers, rows: rows)
+            MarkdownTableView(headers: headers, rows: rows, themeID: themeID)
                 .padding(.vertical, 32)
         }
     }

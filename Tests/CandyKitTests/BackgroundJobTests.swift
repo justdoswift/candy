@@ -30,4 +30,23 @@ final class BackgroundJobTests: XCTestCase {
         EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"background.update\",\"pid\":\"77\",\"state\":\"done\",\"exit_code\":0,\"timed_out\":false}")!)
         XCTAssertEqual(s.backgroundJobs[0].state, "done")
     }
+    func testBackgroundJobReconcilesFromStatusFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-bg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let status = dir.appendingPathComponent("job.status")
+        var s = AppState()
+        EventReducer.applyEvent(&s, Wire.parse("{\"type\":\"background.start\",\"pid\":\"9001\",\"command\":\"make\",\"status_path\":\"\(status.path)\"}")!)
+        XCTAssertEqual(s.backgroundJobs.count, 1)
+        XCTAssertEqual(s.backgroundJobs[0].statusPath, status.path)
+        XCTAssertEqual(s.backgroundJobs[0].reconciledWithStatusFile().state, "running")
+        try "0\n".write(to: status, atomically: true, encoding: .utf8)
+        let done = s.backgroundJobs[0].reconciledWithStatusFile()
+        XCTAssertEqual(done.state, "done")
+        XCTAssertEqual(done.exitCode, 0)
+        try "3\n".write(to: status, atomically: true, encoding: .utf8)
+        let failed = s.backgroundJobs[0].reconciledWithStatusFile()
+        XCTAssertEqual(failed.state, "failed")
+        XCTAssertEqual(failed.exitCode, 3)
+    }
 }

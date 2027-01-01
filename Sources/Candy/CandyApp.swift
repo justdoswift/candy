@@ -17,6 +17,10 @@ struct CandyApp: App {
             PerfRunner.run()
             exit(0)
         }
+        if args.contains("--sendprobe") {
+            SendProbe.run()
+            exit(0)
+        }
         let env = ProcessInfo.processInfo.environment
         let exe = args.first ?? ""
         let binary = KiwiLocator.resolve(env: env, executable: exe)
