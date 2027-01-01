@@ -72,6 +72,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleName</key><string>Candy</string>
     <key>CFBundleDisplayName</key><string>Candy</string>
+    <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh-Hans</string>
+    </array>
     <key>CFBundleIdentifier</key><string>dev.candy.app</string>
     <key>CFBundleExecutable</key><string>Candy</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>

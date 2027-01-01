@@ -44,7 +44,7 @@ struct SidebarView: View {
                 ScrollView { listContent }
             }
             HStack(spacing: 6) {
-                IconButton(symbol: "gearshape", help: "设置") { store.openSettings(.theme) }
+                IconButton(symbol: "gearshape", help: "设置") { store.openSettings(.general) }
                 IconButton(symbol: "gauge.with.dots.needle.33percent", help: "资源占用") {
                     withAnimation(.easeOut(duration: 0.18)) { store.toggleResources() }
                 }
@@ -195,7 +195,11 @@ struct SessionRowView: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    if store.state.isUnread(row.id) {
+                    if running {
+                        // Running: the little unread dot breathes instead of
+                        // swapping the session icon for a spinner.
+                        RunningDot()
+                    } else if store.state.isUnread(row.id) {
                         Circle()
                             .fill(Theme.accent)
                             .frame(width: 6, height: 6)
@@ -203,12 +207,8 @@ struct SessionRowView: View {
                     } else {
                         Color.clear.frame(width: 6, height: 6)
                     }
-                    if running {
-                        ArcSpinner(size: 13)
-                    } else {
-                        KiwiLogo(size: 14)
-                            .opacity(idle ? 0.55 : 1)
-                    }
+                    KiwiLogo(size: 14)
+                        .opacity(idle ? 0.55 : 1)
                     Text(title)
                         .font(.system(size: 11.5))
                         .foregroundStyle(selected ? Theme.ink : (idle ? Theme.muted : Theme.ink2))
@@ -222,6 +222,7 @@ struct SessionRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .fastTooltip(title)
 
             if hover {
                 if idle {
@@ -252,6 +253,23 @@ struct SessionRowView: View {
             }
         }
         .onHover { hover = $0 }
+    }
+}
+
+/// Small breathing dot shown in place of the unread dot while a session is
+/// running.
+private struct RunningDot: View {
+    @State private var on = false
+    var body: some View {
+        Circle()
+            .fill(Theme.accent)
+            .frame(width: 6, height: 6)
+            .scaleEffect(on ? 1.25 : 0.7)
+            .opacity(on ? 1 : 0.35)
+            .accessibilityLabel("运行中")
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { on = true }
+            }
     }
 }
 

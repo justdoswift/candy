@@ -11,22 +11,27 @@ struct TranscriptView: View {
         let lines = store.state.lines
         if lines.isEmpty {
             if store.state.pending == .load {
-                VStack(spacing: 10) {
-                    LoadingIndicator()
-                    Text("正在加载历史消息…")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Theme.muted)
-                }
-                .frame(maxWidth: .infinity, minHeight: 160, alignment: .center)
+                ArcSpinner(size: 18)
+                    .frame(maxWidth: .infinity, minHeight: 160, alignment: .center)
             } else {
                 Color.clear.frame(maxWidth: .infinity, minHeight: 1)
             }
         } else {
             let lastAssistant = lines.lastIndex(where: { $0.kind == .assistant })
+            // Top sentinel: only materialized once the user scrolls up to it,
+            // which is what asks for the next older page (never on open).
+            if store.state.historyHasMore || store.state.historyLoading {
+                HistoryTopLoader(loading: store.state.historyLoading)
+            }
+            // A freshly loaded page is revealed from the bottom in small
+            // chunks (see revealCount): building ~19 visible rows in one frame
+            // cost ~50ms and made opening a long session hitch.
+            let all = Array(lines.enumerated())
+            let start = store.state.revealCount >= all.count ? 0 : max(0, all.count - store.state.revealCount)
             // Stable per-message identity: index ids let a reloaded/switched
             // session reuse the previous rows' views and cached heights, which
             // rendered new text over old positions.
-            ForEach(Array(lines.enumerated()), id: \.element.id) { idx, ln in
+            ForEach(Array(all[start...]), id: \.element.id) { idx, ln in
                 // The empty assistant placeholder only marks where the reply
                 // will stream in; rendering it would leave a blank block
                 // between the user's message and the loading dots.
@@ -62,42 +67,77 @@ struct TranscriptView: View {
                 content
             }
         } else {
+            // The ScrollView stays mounted while a session opens: swapping it
+            // out for a spinner and recreating it when the lines arrive cost
+            // ~45ms of NSScrollView setup right when the content appeared.
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    // (content follows)
-                        // Lazy so a long history only materializes the visible
-                        // lines: a plain VStack created hundreds of selectable text
-                        // views (hundreds of MB of CoreAnimation backing stores).
-                        LazyVStack(alignment: .leading, spacing: 2) {
-                            rows
-                            // Bottom padding inside the lazy content, then the scroll
-                            // anchor at the very end so scrolling to bottom clears
-                            // the floating composer.
-                            Color.clear.frame(height: 16 + bottomInset)
-                            Color.clear
-                                .frame(height: 1)
-                                .id(Self.bottomAnchorID)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 28)
-                        // Must be a real child INSIDE the scroll content: a
-                        // background on the ScrollView (or on a LazyVStack row)
-                        // lives outside the NSScrollView hierarchy, so walking
-                        // superviews never finds it and the observer silently
-                        // never attaches.
-                        ScrollFollowObserver(
-                            onAwayFromBottom: { if store.state.autoScroll { store.state.autoScroll = false } },
-                            onAtBottom: { if !store.state.autoScroll { store.state.autoScroll = true } },
-                            bottomTick: bottomTick,
-                            autoScroll: store.state.autoScroll
-                        )
-                        .frame(width: 1, height: 1)
+                // Lazy so a long history only materializes the visible lines.
+                // It must stay the scroll view's own content: wrapped in a
+                // VStack the stack asks for the full height and every row is
+                // built at once (opening a long session stalled ~90ms).
+                ZStack(alignment: .topLeading) {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        rows
+                        // Bottom padding inside the lazy content, then the scroll
+                        // anchor at the very end so scrolling to bottom clears
+                        // the floating composer.
+                        Color.clear.frame(height: 16 + bottomInset)
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.bottomAnchorID)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Must be a real child INSIDE the scroll content (a
+                    // background on the ScrollView lives outside the
+                    // NSScrollView hierarchy) AND outside the LazyVStack: as a
+                    // lazy row it was recycled once the user scrolled far up,
+                    // so the observer detached and never reported reaching the
+                    // top again (older history stopped loading).
+                    ScrollFollowObserver(
+                        onAwayFromBottom: { if store.state.autoScroll { store.state.autoScroll = false } },
+                        onAtBottom: { if !store.state.autoScroll { store.state.autoScroll = true } },
+                        onNearTop: { store.loadOlderHistory() },
+                        onScrollingChange: { store.state.userScrolling = $0 },
+                        bottomTick: bottomTick,
+                        autoScroll: store.state.autoScroll,
+                        prependTick: store.state.prependTick
+                    )
+                    .frame(width: 1, height: 1)
+                }
+                .padding(.top, 28)
+            }
+            // Start a freshly created scroll view at the bottom: otherwise it
+            // lays out the top rows first and only then jumps down, building
+            // the history twice when a session opens.
+            .defaultScrollAnchor(.bottom)
+            // Reveal a freshly loaded page chunk by chunk so no single frame
+            // has to build every visible row at once.
+            .task(id: store.state.revealTick) {
+                let sid = store.state.current
+                let total = store.state.lines.count
+                if store.state.revealCount >= total { return }
+                while !Task.isCancelled {
+                    let cur = store.state.revealCount
+                    if cur >= total { break }
+                    try? await Task.sleep(nanoseconds: 16_000_000)
+                    guard !Task.isCancelled, store.state.current == sid else { return }
+                    let now = store.state.revealCount
+                    if now >= total { break }
+                    store.state.revealCount = min(total, now + 2)
+                }
+                if !Task.isCancelled, store.state.current == sid { store.state.revealCount = Int.max }
+            }
+            .opacity(store.state.bootstrapped && store.state.pending != .load ? 1 : 0)
+            .overlay {
+                if store.state.pending == .load {
+                    // Opening a session: a centered rotating-circle loading in
+                    // the whole panel while the history is fetched (kept up at
+                    // least one spinner turn). No text.
+                    ArcSpinner(size: 18)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                        .opacity(store.state.bootstrapped ? 1 : 0)
                 }
             }
-            // A fresh scroll view per session: switching never reuses the
-            // previous session's row views or scroll geometry.
-            .id(store.state.current)
-            .opacity(store.state.bootstrapped ? 1 : 0)
             // One scroll path only (the AppKit-backed observer below): it
             // checks autoScroll and skips while a user gesture is in flight,
             // so it never fights the trackpad.
@@ -367,13 +407,31 @@ struct LoadingIndicator: View {
     }
 }
 
-/// The original rotating arc, still used in the session list.
+/// Fixed-height row above the transcript that asks for the next older page
+/// when it scrolls into view. Reserving its height means the spinner appearing
+/// never shifts the rows the user is reading.
+private struct HistoryTopLoader: View {
+    var loading: Bool
+    var body: some View {
+        HStack(spacing: 0) {
+            if loading {
+                ArcSpinner(size: 12)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 28, alignment: .center)
+    }
+}
+
+/// Rotating arc. One full turn takes LoadingTiming.spinnerTurnSeconds, and the
+/// rotation starts at 0 on appear so a loading shown for one turn reads as a
+/// complete circle.
 struct ArcSpinner: View {
     var size: CGFloat = 14
+    @State private var startedAt: Date = Date()
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let angle = (t * 300).truncatingRemainder(dividingBy: 360)
+        TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+            let elapsed = max(0, context.date.timeIntervalSince(startedAt))
+            let angle = (elapsed / LoadingTiming.spinnerTurnSeconds * 360).truncatingRemainder(dividingBy: 360)
             Circle()
                 .trim(from: 0, to: 0.28)
                 .stroke(Theme.accent, style: StrokeStyle(lineWidth: max(1.8, size * 0.16), lineCap: .round))
@@ -382,5 +440,6 @@ struct ArcSpinner: View {
         }
         .frame(width: size + 2, height: size + 2)
         .accessibilityLabel("加载中")
+        .onAppear { startedAt = Date() }
     }
 }

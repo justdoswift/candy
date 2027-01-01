@@ -123,7 +123,7 @@ enum SnapshotRunner {
             ]
         case "settings":
             s.settingsOpen = true
-            s.settingsTab = .theme
+            s.settingsTab = .general
         case "archive":
             s.sessionMeta["s-3"] = SessionMeta(project: "/tmp/Candy", place: .archived)
             s.settingsOpen = true

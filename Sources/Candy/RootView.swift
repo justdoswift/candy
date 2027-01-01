@@ -48,6 +48,7 @@ struct RootView: View {
             }
             if store.state.settingsOpen {
                 SettingsOverlay(store: store)
+                    .equatable()
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
             if store.state.updateDialogOpen, let ready = store.readyUpdate {

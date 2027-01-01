@@ -64,7 +64,7 @@ struct CandyApp: App {
                     .keyboardShortcut("o", modifiers: .command)
             }
             CommandGroup(replacing: .appSettings) {
-                Button("设置…") { store.openSettings(.theme) }
+                Button("设置…") { store.openSettings(.general) }
                     .keyboardShortcut(",", modifiers: .command)
             }
             CommandMenu("会话") {
@@ -81,7 +81,7 @@ struct CandyApp: App {
                     .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
                 }
             }
-            CommandMenu("帮助") {
+            CommandGroup(replacing: .help) {
                 Button("检查更新") { Task { await store.checkForUpdates(manual: true) } }
             }
         }

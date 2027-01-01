@@ -1,5 +1,11 @@
 import Foundation
 
+/// Shared loading timing: the spinner does exactly one turn in this time, and
+/// every loading indicator stays up at least one full turn.
+public enum LoadingTiming {
+    public static let spinnerTurnSeconds: TimeInterval = 0.5
+}
+
 public enum Pending: Equatable, Sendable {
     case none
     case list
@@ -20,6 +26,21 @@ public struct SessionRuntime: Sendable, Equatable {
     public var scrollTick: Int = 0
     /// Bumped when an older history page was prepended above the visible rows.
     public var prependTick: Int = 0
+    /// True while the user's scroll gesture / inertia is still active: older
+    /// pages wait for it to settle before being inserted above the viewport.
+    public var userScrolling: Bool = false
+    /// Bumped when a freshly loaded page replaced the transcript (session
+    /// open): the view reveals it in small chunks so no single frame has to
+    /// build every visible row at once.
+    public var revealTick: Int = 0
+    /// How many trailing rows are shown right now while a freshly loaded page
+    /// is revealed chunk by chunk (Int.max = show everything).
+    public var revealCount: Int = Int.max
+    /// Older history is still available above the loaded page; scrolling to
+    /// the top asks for the next page.
+    public var historyHasMore: Bool = false
+    /// An older-history page request is in flight (top loading row).
+    public var historyLoading: Bool = false
     public var input: String = ""
     /// Images and files picked for the next prompt.
     public var attachments: [Attachment] = []
@@ -85,6 +106,26 @@ public struct AppState: Sendable {
     public var prependTick: Int {
         get { runtimes[current]?.prependTick ?? 0 }
         set { runtimes[current, default: SessionRuntime()].prependTick = newValue }
+    }
+    public var userScrolling: Bool {
+        get { runtimes[current]?.userScrolling ?? false }
+        set { runtimes[current, default: SessionRuntime()].userScrolling = newValue }
+    }
+    public var revealTick: Int {
+        get { runtimes[current]?.revealTick ?? 0 }
+        set { runtimes[current, default: SessionRuntime()].revealTick = newValue }
+    }
+    public var revealCount: Int {
+        get { runtimes[current]?.revealCount ?? Int.max }
+        set { runtimes[current, default: SessionRuntime()].revealCount = newValue }
+    }
+    public var historyHasMore: Bool {
+        get { runtimes[current]?.historyHasMore ?? false }
+        set { runtimes[current, default: SessionRuntime()].historyHasMore = newValue }
+    }
+    public var historyLoading: Bool {
+        get { runtimes[current]?.historyLoading ?? false }
+        set { runtimes[current, default: SessionRuntime()].historyLoading = newValue }
     }
     public var input: String {
         get { runtimes[current]?.input ?? "" }
@@ -199,7 +240,7 @@ public struct AppState: Sendable {
     public var infoOpen: Bool = false
     public var settingsOpen: Bool = false
     public var updateDialogOpen: Bool = false
-    public var settingsTab: SettingsTab = .theme
+    public var settingsTab: SettingsTab = .general
     public var sessionMeta: [String: SessionMeta] = [:]
     public var collapsedProjects: Set<String> = []
     public var idleExpanded: Bool = false

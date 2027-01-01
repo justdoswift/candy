@@ -19,8 +19,12 @@ public final class AppStore: ObservableObject {
     /// Generation of the history paging loop per session; bumping it cancels
     /// any in-flight paging (session switched, new message sent, reload).
     private var historyGen: [String: Int] = [:]
-    private let historyTailSize = 40
+    private let historyTailSize = 24
     private let historyOlderSize = 60
+    /// Opening a session always shows the centered loading for at least one
+    /// full turn of the spinner, so a fast local read still reads as "loading"
+    /// instead of a flash.
+    private let historyOpenMinShow: TimeInterval = LoadingTiming.spinnerTurnSeconds
 
     private struct HistoryPage {
         let lines: [Line]
@@ -62,52 +66,115 @@ public final class AppStore: ObservableObject {
 
     /// Shows the newest page of a session right away (so the latest messages
     /// are on screen immediately), then pages older history in behind it.
-    private func loadHistoryTail(_ sid: String, gen: Int) async {
+    private func loadHistoryTail(_ sid: String, gen: Int, started: Date = Date()) async {
         let page = await fetchHistoryPage(sid, offset: 0, limit: historyTailSize)
         // A send or another load may have started while the page was in
         // flight: never overwrite those lines with a stale page.
         guard state.current == sid, historyGen[sid] == gen, !(state.runtimes[sid]?.running ?? false) else { return }
         guard let page else {
+            let elapsed = Date().timeIntervalSince(started)
+            if elapsed < historyOpenMinShow {
+                try? await Task.sleep(nanoseconds: UInt64((historyOpenMinShow - elapsed) * 1_000_000_000))
+            }
+            guard state.current == sid, historyGen[sid] == gen else { return }
             var rt = state.runtimes[sid] ?? SessionRuntime()
             rt.pending = .none
             EventReducer.pushError(&rt, "加载历史消息失败，请重试")
             state.runtimes[sid] = rt
             return
         }
+        // Put the lines in place right away but keep the centered loading on
+        // top: the hidden transcript then builds its rows chunk by chunk
+        // during the loading beat, so revealing it costs no extra frame.
         var rt = state.runtimes[sid] ?? SessionRuntime()
         rt.lines = page.lines
         rt.newest = -1
         rt.newAssistantLine = false
-        rt.pending = .none
         rt.autoScroll = true
+        rt.historyHasMore = page.count > 0 && page.count < page.total
+        rt.historyLoading = false
+        rt.revealCount = 2
+        rt.revealTick &+= 1
         rt.scrollTick &+= 1
+        rt.pending = .load
         state.runtimes[sid] = rt
-        if page.count > 0 && page.count < page.total {
-            Task { @MainActor [weak self] in
-                await self?.loadOlderHistory(sid, gen: gen, startOffset: page.count, total: page.total)
-            }
+        // Keep the centered loading up for at least one spinner turn even
+        // when the local read answered instantly.
+        let elapsed = Date().timeIntervalSince(started)
+        if elapsed < historyOpenMinShow {
+            try? await Task.sleep(nanoseconds: UInt64((historyOpenMinShow - elapsed) * 1_000_000_000))
         }
+        guard state.current == sid, historyGen[sid] == gen else { return }
+        var cur = state.runtimes[sid] ?? SessionRuntime()
+        cur.pending = .none
+        cur.autoScroll = true
+        cur.scrollTick &+= 1
+        state.runtimes[sid] = cur
     }
 
-    /// Prepends older pages above the visible rows. Pauses while the user is
-    /// scrolled away from the bottom, so prepending never moves what they read.
-    private func loadOlderHistory(_ sid: String, gen: Int, startOffset: Int, total: Int) async {
-        var offset = startOffset
-        while offset < total {
-            guard historyGen[sid] == gen, state.current == sid else { return }
-            if !state.autoScroll {
-                try? await Task.sleep(nanoseconds: 200_000_000)
-                continue
+    /// Number of display rows currently in memory (user/assistant/hint rows,
+    /// matching what kiwi's session.page counts from the end of the file).
+    private static func displayLineCount(_ lines: [Line]) -> Int {
+        var n = 0
+        for l in lines {
+            switch l.kind {
+            case .user, .hint: n += 1
+            case .assistant: if !l.text.isEmpty { n += 1 }
+            default: break
             }
-            guard let page = await fetchHistoryPage(sid, offset: offset, limit: historyOlderSize) else { return }
-            guard historyGen[sid] == gen, state.current == sid else { return }
-            if page.count == 0 { return }
-            var rt = state.runtimes[sid] ?? SessionRuntime()
-            rt.lines = page.lines + rt.lines
-            rt.prependTick &+= 1
-            state.runtimes[sid] = rt
-            offset += page.count
-            try? await Task.sleep(nanoseconds: 16_000_000)
+        }
+        return n
+    }
+
+    /// Loads the next older page when the top of the transcript becomes
+    /// visible. Called by the transcript's top row; does nothing when no older
+    /// history exists or a request is already in flight.
+    public func loadOlderHistory() {
+        let sid = state.current
+        guard !sid.isEmpty, var rt = state.runtimes[sid] else { return }
+        guard rt.historyHasMore, !rt.historyLoading else { return }
+        let gen = historyGen[sid] ?? 0
+        let offset = AppStore.displayLineCount(rt.lines)
+        rt.historyLoading = true
+        state.runtimes[sid] = rt
+        let box = self
+        Task { @MainActor in
+            let started = Date()
+            let page = await box.fetchHistoryPage(sid, offset: offset, limit: box.historyOlderSize)
+            // Local reads answer in a few milliseconds: keep the top loading
+            // row on screen for one full turn of the spinner.
+            let minShow: TimeInterval = LoadingTiming.spinnerTurnSeconds
+            let elapsed = Date().timeIntervalSince(started)
+            if elapsed < minShow {
+                try? await Task.sleep(nanoseconds: UInt64((minShow - elapsed) * 1_000_000_000))
+            }
+            // While the user is still scrolling (finger drag or trackpad
+            // inertia), inserting rows above the viewport would let the
+            // remaining scroll events carry them into the freshly loaded
+            // rows. Wait for the gesture to settle first (bounded), so the
+            // page lands silently above with the reading position intact.
+            var waited = 0.0
+            while box.state.runtimes[sid]?.userScrolling == true, waited < 1.2 {
+                try? await Task.sleep(nanoseconds: 30_000_000)
+                waited += 0.03
+                guard box.historyGen[sid] == gen, box.state.current == sid else { break }
+            }
+            guard var cur = box.state.runtimes[sid] else { return }
+            cur.historyLoading = false
+            guard box.historyGen[sid] == gen, box.state.current == sid else {
+                box.state.runtimes[sid] = cur
+                return
+            }
+            if let page {
+                if page.count > 0 {
+                    cur.lines = page.lines + cur.lines
+                    cur.historyHasMore = offset + page.count < page.total
+                    cur.prependTick &+= 1
+                } else {
+                    cur.historyHasMore = false
+                }
+            }
+            box.state.runtimes[sid] = cur
         }
     }
     @Published public var resourceSnapshot: ResourceSnapshot = .empty
@@ -335,7 +402,7 @@ public final class AppStore: ObservableObject {
             state.pending = .load
             state.bootstrapped = true
             let gen = bumpHistoryGen(first.id)
-            await loadHistoryTail(first.id, gen: gen)
+            await loadHistoryTail(first.id, gen: gen, started: Date())
         }
         adoptOrphanSessions()
         state.status = .ready
@@ -773,17 +840,45 @@ public final class AppStore: ObservableObject {
         applyProject(for: id)
         state.autoScroll = true
         if !state.running {
-            // Render this session's page (with the loading state) first; the
-            // tail page request goes out on a later turn so switching never
-            // blocks the first frame.
+            // An empty session (nothing sent yet) has no history to fetch:
+            // show the empty transcript right away instead of a loading beat.
+            let emptyRow = state.sessions.first { $0.id == id }?.messages == 0
+            if emptyRow, (state.runtimes[id]?.lines.isEmpty ?? true) {
+                var rt = state.runtimes[id] ?? SessionRuntime()
+                rt.pending = .none
+                rt.historyHasMore = false
+                rt.historyLoading = false
+                rt.autoScroll = true
+                rt.scrollTick &+= 1
+                state.runtimes[id] = rt
+                return
+            }
+            // Already loaded once in this session: show the in-memory
+            // transcript right away. No loading beat and no chunked reveal
+            // here — doing that on every switch made the cached transcript
+            // re-grow and scroll repeatedly (visible flicker).
+            if !(state.runtimes[id]?.lines.isEmpty ?? true) {
+                var cached = state.runtimes[id] ?? SessionRuntime()
+                cached.pending = .none
+                cached.revealCount = Int.max
+                cached.autoScroll = true
+                cached.scrollTick &+= 1
+                state.runtimes[id] = cached
+                return
+            }
+            // Show the centered loading immediately while the history is
+            // fetched asynchronously.
             state.pending = .load
+            let started = Date()
+            // The tail page request goes out on a later turn so switching
+            // never blocks the first frame.
             let gen = bumpHistoryGen(id)
             let box = self
             Task { @MainActor in
                 await Task.yield()
                 try? await Task.sleep(nanoseconds: 16_000_000)
                 guard box.state.current == id, box.historyGen[id] == gen else { return }
-                await box.loadHistoryTail(id, gen: gen)
+                await box.loadHistoryTail(id, gen: gen, started: started)
             }
         }
     }
@@ -837,7 +932,15 @@ public final class AppStore: ObservableObject {
         }
     }
 
-    public func openSettings(_ tab: SettingsTab = .theme) {
+    /// Sets the auto-compaction threshold in percent (0 = off).
+    public func setAutocompact(_ pct: Int) {
+        let v = max(0, min(99, pct))
+        state.autocompactPct = v
+        let box = self
+        Task.detached { _ = await box.controlCall(Wire.requestAutocompactSet(id: 9101, pct: v)) }
+    }
+
+    public func openSettings(_ tab: SettingsTab = .general) {
         state.resourceOpen = false
         resourceTask?.cancel()
         resourceTask = nil

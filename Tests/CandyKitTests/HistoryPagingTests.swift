@@ -51,8 +51,8 @@ final class HistoryPagingTests: XCTestCase {
         store.state.sessionMeta = ["s1": SessionMeta(project: dir.path, place: .active)]
         store.state.current = "s0"
         store.open("s1")
-        // Tail page (last 40 messages) must appear first, without waiting for
-        // the whole history.
+        // Tail page (last 24 display messages) must appear first, without
+        // waiting for the whole history.
         var sawTail = false
         for _ in 0..<40 {
             let texts = store.state.lines.map(\.text)
@@ -63,16 +63,29 @@ final class HistoryPagingTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertTrue(sawTail, "tail page not shown; lines=\(store.state.lines.map(\.text).suffix(5))")
-        // Older pages are paged in until the full history is present.
+        // Opening only fetches the newest page; older history waits until the
+        // user scrolls to the top (the view calls loadOlderHistory()).
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(store.state.lines.map(\.text).filter { !$0.isEmpty }.first, "u38")
+        XCTAssertEqual(store.state.revealCount, 2, "fresh page starts chunked for reveal")
+        XCTAssertFalse(store.state.lines.contains(where: { $0.text == "u0" }), "older history loaded eagerly")
+        XCTAssertTrue(store.state.historyHasMore)
+        XCTAssertFalse(store.state.historyLoading)
+        // Scrolling to the top asks for older pages one at a time.
         var complete = false
         for _ in 0..<80 {
-            if store.state.lines.contains(where: { $0.text == "u0" }) && store.state.lines.contains(where: { $0.text == "a0" }) {
-                complete = true
-                break
+            store.loadOlderHistory()
+            for _ in 0..<10 {
+                if store.state.lines.contains(where: { $0.text == "u0" }) && store.state.lines.contains(where: { $0.text == "a0" }) {
+                    complete = true
+                    break
+                }
+                try await Task.sleep(nanoseconds: 20_000_000)
             }
-            try await Task.sleep(nanoseconds: 50_000_000)
+            if complete { break }
         }
         XCTAssertTrue(complete, "older history never completed; count=\(store.state.lines.count)")
+        XCTAssertFalse(store.state.historyHasMore)
         let texts = store.state.lines.map(\.text)
         XCTAssertEqual(texts.first, "u0")
         XCTAssertEqual(texts.last(where: { !$0.isEmpty }), "a49")
