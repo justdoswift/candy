@@ -515,8 +515,7 @@ struct ComposerView: View {
                             .zIndex(5)
                     }
                 }
-            contextRing
-            speedBadge
+            statusCluster
             Spacer(minLength: 8)
             attachButton
             sendButton
@@ -590,6 +589,20 @@ struct ComposerView: View {
         .modifier(GlassSurface(radius: 16))
     }
 
+    /// Context usage + reply speed, treated as one quiet status group:
+    /// tabular digits, one type scale, a hairline separator, and an em dash
+    /// (not a double hyphen) while a value is still unknown.
+    private var statusCluster: some View {
+        HStack(spacing: 7) {
+            contextRing
+            Rectangle()
+                .fill(Theme.hair)
+                .frame(width: 1, height: 10)
+            speedBadge
+        }
+        .frame(height: 24)
+    }
+
     private var contextRing: some View {
         let ratio: Double = {
             guard store.state.ctxWindow > 0 else { return 0 }
@@ -599,52 +612,53 @@ struct ComposerView: View {
         let known = store.state.ctxWindow > 0 && store.state.ctxTokens > 0
         let ac = store.state.autocompactPct
         let warnAt = ac > 0 ? ac : 70
-        let color: Color = (store.state.ctxWindow > 0 && pct >= warnAt)
-            ? Theme.warn
-            : (store.state.ctxTokens > 0 ? Theme.accent : Theme.muted.opacity(0.55))
+        let over = known && pct >= warnAt
+        let arc: Color = over ? Theme.warn : Theme.accent
+        let label: Color = !known ? Theme.muted : (over ? Theme.warn : Theme.ink2)
         return HStack(spacing: 4) {
             ZStack {
                 Circle()
-                    .stroke(Theme.ink.opacity(0.10), lineWidth: 1.5)
-                if ac > 0 && ac < 100 {
-                    // Tick marking where autocompact triggers.
-                    Rectangle()
-                        .fill(Theme.warn.opacity(0.9))
-                        .frame(width: 1.5, height: 4.5)
-                        .offset(y: -6.5)
+                    .stroke(Theme.ink.opacity(known ? 0.12 : 0.08), lineWidth: 1.8)
+                // Autocompact threshold: a small dot riding on the track
+                // instead of a radial tick (a tick reads as a clock hand).
+                if known && !over && ac > 0 && ac < 100 {
+                    Circle()
+                        .fill(Theme.warn)
+                        .frame(width: 2.6, height: 2.6)
+                        .offset(y: -6.2)
                         .rotationEffect(.degrees(Double(ac) / 100 * 360))
                 }
                 if ratio > 0 {
                     Circle()
                         .trim(from: 0, to: ratio)
-                        .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .stroke(arc, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
             }
-            .frame(width: 16, height: 16)
-            Text(known ? "\(pct)%" : "--")
+            .frame(width: 15, height: 15)
+            Text(known ? "\(pct)%" : "—")
                 .font(.system(size: 11.5, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(store.state.ctxWindow > 0 && pct >= warnAt ? Theme.warn : Theme.muted)
+                .foregroundStyle(label)
+                .contentTransition(.numericText())
         }
-        .frame(height: 24)
         .contentShape(Rectangle())
         .fastTooltip(TextUtil.contextTooltip(tokens: store.state.ctxTokens, window: store.state.ctxWindow, autocompactPct: ac))
     }
 
     private var speedBadge: some View {
         let rate = store.state.speedRate10
-        return HStack(spacing: 2) {
+        return HStack(spacing: 3) {
             Image(systemName: "bolt.fill")
-                .font(.system(size: 12, weight: .regular))
-            Text(TextUtil.fmtSpeed(rate))
+                .font(.system(size: 10.5, weight: .semibold))
+            Text(rate > 0 ? TextUtil.fmtSpeed(rate) : "—")
                 .font(.system(size: 11.5, weight: .medium))
                 .monospacedDigit()
+                .contentTransition(.numericText())
         }
         .foregroundStyle(rate > 0 ? Theme.accent : Theme.muted)
-        .frame(height: 24)
         .contentShape(Rectangle())
-        .fastTooltip(rate > 0 ? "速度 \(TextUtil.fmtSpeed(rate))" : "速度 --")
+        .fastTooltip(rate > 0 ? "速度 \(TextUtil.fmtSpeed(rate))" : "速度 —")
     }
 
     private var sendButton: some View {
@@ -791,7 +805,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.32"
+    static let version = "0.0.33"
 }
 
 /// Formats the frozen running status line above the input box (12px, left-aligned):
