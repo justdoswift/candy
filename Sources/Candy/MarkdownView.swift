@@ -158,7 +158,73 @@ enum MarkdownRenderer {
     }
 
     static func render(_ source: String) -> AttributedString {
+        renderBlocks(MarkdownParser.parse(source))
+    }
+
+    /// One rendered piece of an assistant message: either a run of inline text
+    /// blocks or a real table view (drawn with borders and measured columns).
+    enum Segment {
+        case text(AttributedString)
+        case table(headers: [String], rows: [[String]])
+
+        var charCount: Int {
+            switch self {
+            case .text(let a): return a.characters.count
+            case .table(let h, let r):
+                var n = h.reduce(0) { $0 + $1.count }
+                for row in r { n += row.reduce(0) { $0 + $1.count } }
+                return n
+            }
+        }
+    }
+
+    nonisolated(unsafe) private static var segCache: [String: [Segment]] = [:]
+
+    static func segmentsCached(_ source: String) -> [Segment] {
+        let key = "\(Theme.readingSize)|\(source)"
+        cacheLock.lock()
+        if let hit = segCache[key] { cacheLock.unlock(); return hit }
+        cacheLock.unlock()
+        let value = segments(source)
+        cacheLock.lock()
+        if segCache.count > 200 { segCache.removeAll() }
+        segCache[key] = value
+        cacheLock.unlock()
+        return value
+    }
+
+    static func segments(_ source: String) -> [Segment] {
         let blocks = MarkdownParser.parse(source)
+        var out: [Segment] = []
+        var textBlocks: [MarkdownBlock] = []
+        func flush() {
+            guard !textBlocks.isEmpty else { return }
+            let a = trimTrailingNewlines(renderBlocks(textBlocks))
+            if a.characters.count > 0 { out.append(.text(a)) }
+            textBlocks.removeAll()
+        }
+        for b in blocks {
+            if case .table(let headers, let rows) = b {
+                flush()
+                out.append(.table(headers: headers, rows: rows))
+            } else {
+                textBlocks.append(b)
+            }
+        }
+        flush()
+        return out
+    }
+
+    private static func trimTrailingNewlines(_ a: AttributedString) -> AttributedString {
+        var end = a.endIndex
+        while end > a.startIndex {
+            let prev = a.characters.index(before: end)
+            if a.characters[prev] == "\n" { end = prev } else { break }
+        }
+        return AttributedString(a[a.startIndex..<end])
+    }
+
+    static func renderBlocks(_ blocks: [MarkdownBlock]) -> AttributedString {
         let base = Theme.readingSize
         let codeSize = base * 0.9
         var out = AttributedString()
@@ -206,35 +272,12 @@ enum MarkdownRenderer {
                     appendText(i == lines.count - 1 ? "\n\n" : "\n", font: ReadingFont.latin(size: codeSize, mono: true), color: ink2)
                 }
             case .table(let headers, let rows):
-                let cols = max(headers.count, rows.map(\.count).max() ?? 0)
-                func cells(_ t: String) -> Int {
-                    t.unicodeScalars.reduce(0) { $0 + (isCJK($1) ? 2 : 1) }
-                }
-                var widths = [Int](repeating: 0, count: cols)
-                for (i, h) in headers.enumerated() where i < cols { widths[i] = max(widths[i], cells(h)) }
-                for row in rows {
-                    for (i, c) in row.enumerated() where i < cols { widths[i] = max(widths[i], cells(c)) }
-                }
-                func pad(_ t: String, _ w: Int) -> String {
-                    t + String(repeating: " ", count: max(0, w - cells(t)))
-                }
-                func appendRow(_ values: [String], header: Bool) {
-                    for i in 0..<cols {
-                        let cell = i < values.count ? values[i] : ""
-                        let padded = pad(cell, widths[i]) + (i < cols - 1 ? "  " : "")
-                        if header {
-                            var piece = AttributedString(padded)
-                            piece.font = ReadingFont.latin(size: codeSize, weight: .semibold, mono: true)
-                            piece.foregroundColor = ink
-                            out.append(piece)
-                        } else {
-                            out.append(inline(padded, size: codeSize, color: ink2))
-                        }
+                for (i, row) in ([headers] + rows).enumerated() {
+                    appendText(row.joined(separator: "  |  ") + "\n", font: ReadingFont.latin(size: codeSize, mono: true), color: ink2)
+                    if i == 0 && rows.count > 0 {
+                        appendText(String(repeating: "-", count: 8) + "\n", font: ReadingFont.latin(size: codeSize, mono: true), color: muted)
                     }
-                    appendText("\n", font: ReadingFont.latin(size: codeSize, mono: true), color: ink2)
                 }
-                appendRow(headers, header: true)
-                for row in rows { appendRow(row, header: false) }
                 appendText("\n", font: ReadingFont.latin(size: codeSize, mono: true), color: ink2)
             case .rule:
                 appendText("────────────────\n\n", font: ReadingFont.latin(size: 13), color: muted)
@@ -453,15 +496,25 @@ struct MarkdownTextView: View {
     @State private var revealTask: Task<Void, Never>?
 
     var body: some View {
-        let full = MarkdownRenderer.renderCached(text)
-        let total = full.characters.count
+        let segments = MarkdownRenderer.segmentsCached(text)
+        let total = segments.reduce(0) { $0 + $1.charCount }
         let visibleCount = SnapshotContext.isRendering ? total : min(max(0, revealed), total)
         Group {
-            if visibleCount >= total {
-                Text(full)
+            if segments.count == 1, case .text(let full) = segments[0] {
+                Text(slice(full, visibleCount))
             } else {
-                let cut = full.characters.index(full.startIndex, offsetBy: visibleCount)
-                Text(AttributedString(full[..<cut]))
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(visibleParts(segments, visibleCount).enumerated()), id: \.offset) { _, part in
+                        switch part.segment {
+                        case .text(let a):
+                            Text(slice(a, part.visible))
+                                .lineSpacing(7)
+                        case .table(let headers, let rows):
+                            MarkdownTableView(headers: headers, rows: rows)
+                                .padding(.vertical, 32)
+                        }
+                    }
+                }
             }
         }
         .lineSpacing(7)
@@ -499,11 +552,36 @@ struct MarkdownTextView: View {
         .onDisappear { revealTask?.cancel() }
     }
 
+    private func slice(_ a: AttributedString, _ count: Int) -> AttributedString {
+        let total = a.characters.count
+        if count >= total { return a }
+        let cut = a.characters.index(a.startIndex, offsetBy: max(0, count))
+        return AttributedString(a[..<cut])
+    }
+
+    private struct VisiblePart {
+        let segment: MarkdownRenderer.Segment
+        let visible: Int
+    }
+
+    private func visibleParts(_ segments: [MarkdownRenderer.Segment], _ visibleCount: Int) -> [VisiblePart] {
+        var remaining = visibleCount
+        var out: [VisiblePart] = []
+        for seg in segments {
+            let n = seg.charCount
+            if remaining <= 0 && n > 0 { break }
+            let take = min(n, remaining)
+            out.append(VisiblePart(segment: seg, visible: take))
+            remaining -= take
+        }
+        return out
+    }
+
     /// Types out the pending characters at a steady pace, accelerating when
     /// a large backlog is waiting (≈0.8s to catch up), ~30fps.
     private func startReveal() {
         revealTask?.cancel()
-        let target = MarkdownRenderer.renderCached(text).characters.count
+        let target = MarkdownRenderer.segmentsCached(text).reduce(0) { $0 + $1.charCount }
         if revealed == Int.max || revealed > target { revealed = 0 }
         revealTask = Task { @MainActor in
             var guardCount = 0
