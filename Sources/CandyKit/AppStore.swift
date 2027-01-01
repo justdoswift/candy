@@ -229,14 +229,25 @@ public final class AppStore: ObservableObject {
         // Only an active session may become the visible one: kiwi's session.list
         // also returns archived/idle sessions (and may list them first).
         let active = state.sessions.filter { state.place(of: $0.id) == .active }
-        if let first = active.first {
+        let remembered = AppStore.cachedSetting("lastSession", env: env) ?? ""
+        let first = active.first(where: { $0.id == remembered }) ?? active.first
+        if let first {
             state.current = first.id
+            AppStore.cacheSetting("lastSession", first.id, env: env)
             applyProject(for: first.id)
             let sc = sessionClient(first.id)
             let r2 = await sc.call(Wire.requestLoad(id: 2, session: first.id))
             if let obj = Wire.parse(r2) {
-                state.lines = Wire.messages(fromResponse: obj)
-                state.newAssistantLine = false
+                // Write to the session we loaded, not whatever is current now:
+                // the user may have switched sessions while this load was awaiting.
+                var rt = state.runtimes[first.id] ?? SessionRuntime()
+                rt.lines = Wire.messages(fromResponse: obj)
+                rt.newest = -1
+                rt.newAssistantLine = false
+                rt.pending = .none
+                rt.autoScroll = true
+                state.runtimes[first.id] = rt
+                state.scrollTick &+= 1
             }
         }
         adoptOrphanSessions()
@@ -665,6 +676,8 @@ public final class AppStore: ObservableObject {
         clearUnread(id)
         guard id != state.current else { return }
         state.current = id
+        state.modelMenu = false
+        AppStore.cacheSetting("lastSession", id, env: env)
         applyProject(for: id)
         state.autoScroll = true
         let c = sessionClient(id)
@@ -1031,7 +1044,10 @@ public final class AppStore: ObservableObject {
         draft.running = true
         draft.status = .running
         state.runtimes[sid] = draft
-        if adopt { state.current = sid }
+        if adopt {
+            state.current = sid
+            AppStore.cacheSetting("lastSession", sid, env: env)
+        }
         registerNewSession(sid)
         if draft.stopRequested {
             var rt = state.runtimes[sid] ?? SessionRuntime()
@@ -1089,6 +1105,11 @@ public final class AppStore: ObservableObject {
                     rt.lines = Wire.messages(fromResponse: obj)
                     rt.newest = -1
                     rt.newAssistantLine = false
+                    // Switching sessions can trip the scroll observer into
+                    // clearing autoScroll before the history arrives; pin to
+                    // the bottom again and ask the transcript to scroll once.
+                    rt.autoScroll = true
+                    rt.scrollTick &+= 1
                 }
                 state.runtimes[sid] = rt
                 return

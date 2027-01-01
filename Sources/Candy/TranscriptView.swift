@@ -7,14 +7,14 @@ struct TranscriptView: View {
     @EnvironmentObject private var themes: ThemeController
 
     @ViewBuilder private var rows: some View {
-        if store.state.lines.isEmpty {
+        let lines = store.state.lines
+        if lines.isEmpty {
             Color.clear.frame(maxWidth: .infinity, minHeight: 1)
         } else {
-            let lastAssistant = store.state.lines.lastIndex(where: { $0.kind == .assistant })
-            ForEach(Array(store.state.lines.enumerated()), id: \.element.id) { idx, ln in
-                LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
+            let lastAssistant = lines.lastIndex(where: { $0.kind == .assistant })
+            ForEach(Array(lines.enumerated()), id: \.element.id) { idx, ln in
+                LineRowView(line: ln, prevKind: idx > 0 ? lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
                     .equatable()
-                    .id(ln.id)
             }
         }
         if store.state.running {
@@ -82,13 +82,18 @@ struct TranscriptView: View {
                 // Follow the content height, so streaming text growing inside
                 // one message still scrolls (not only when a new line lands).
                 .onPreferenceChange(TranscriptHeightKey.self) { _ in
+                    // Already after layout: follow directly so streaming growth
+                    // stays glued to the bottom without queued scroll work.
                     if store.state.autoScroll { scrollToBottom(proxy, animated: false) }
                 }
                 .onChange(of: store.state.lines.count) { _, _ in
-                    if store.state.autoScroll { scrollToBottom(proxy, animated: store.state.running) }
+                    if store.state.autoScroll { pinToBottom(proxy, settle: true) }
+                }
+                .onChange(of: store.state.bootstrapped) { _, _ in
+                    if store.state.bootstrapped { pinToBottom(proxy, settle: true) }
                 }
                 .onChange(of: store.state.scrollTick) { _, _ in
-                    scrollToBottom(proxy, animated: true)
+                    pinToBottom(proxy)
                 }
                 // When the composer height is measured/updated, the bottom
                 // padding changes: keep the view pinned to the bottom so the
@@ -98,11 +103,11 @@ struct TranscriptView: View {
                 }
                 .onChange(of: store.state.current) { _, _ in
                     store.state.autoScroll = true
-                    scrollToBottom(proxy, animated: false)
+                    pinToBottom(proxy, settle: true)
                 }
                 .onAppear {
                     store.state.autoScroll = true
-                    scrollToBottom(proxy, animated: false)
+                    pinToBottom(proxy, settle: true)
                 }
             }
         }
@@ -118,6 +123,26 @@ struct TranscriptView: View {
             var tx = Transaction()
             tx.disablesAnimations = true
             withTransaction(tx) { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
+        }
+    }
+
+    /// Scrolls after the LazyVStack has actually laid out the new rows (an
+    /// immediate scrollTo right after a history load targets an unrealized
+    /// anchor and silently does nothing), with one follow-up after layout
+    /// settles for very long histories.
+    private func pinToBottom(_ proxy: ScrollViewProxy, settle: Bool = false) {
+        let box = store
+        DispatchQueue.main.async {
+            // The user may have scrolled up while this was queued; never yank
+            // them back to the bottom in that case.
+            guard box.state.autoScroll else { return }
+            scrollToBottom(proxy, animated: false)
+            if settle {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    guard box.state.autoScroll else { return }
+                    scrollToBottom(proxy, animated: false)
+                }
+            }
         }
     }
 }
@@ -142,14 +167,14 @@ struct LineRowView: View, Equatable {
             && lhs.themeID == rhs.themeID
     }
 
-    /// Neighbouring blocks keep the compact Candy spacing; only the gap
-    /// between consecutive assistant progress messages (and progress after a
-    /// tool row) is a bit roomier than the original 8pt.
+    /// Neighbouring blocks keep the compact Candy spacing; assistant replies
+    /// and progress messages (including the first one after a user message)
+    /// share the same roomy one-blank-row gap.
     private var padTop: CGFloat {
         switch line.kind {
         case .user: return idx > 0 ? 12 : 0
         case .assistant:
-            if prevKind == .user { return 6 }
+            if prevKind == .user { return 31 }
             // AI progress messages: Sweet's one blank row between them
             // (base line height 19 + padTop 31 + spacing 2 = 52pt pitch).
             if prevKind == .assistant { return 31 }
