@@ -150,8 +150,10 @@ struct LineRowView: View, Equatable {
         case .user: return idx > 0 ? 12 : 0
         case .assistant:
             if prevKind == .user { return 6 }
-            if prevKind == .assistant { return 14 }
-            if let p = prevKind, [.tool, .toolActive, .nested, .output, .meta, .hint, .error].contains(p) { return 14 }
+            // AI progress messages: Sweet's one blank row between them
+            // (base line height 19 + padTop 31 + spacing 2 = 52pt pitch).
+            if prevKind == .assistant { return 31 }
+            if let p = prevKind, [.tool, .toolActive, .nested, .output, .meta, .hint, .error].contains(p) { return 31 }
             return 0
         case .tool, .toolActive:
             if let p = prevKind, [.assistant, .user, .output, .nested, .hint].contains(p) { return 6 }

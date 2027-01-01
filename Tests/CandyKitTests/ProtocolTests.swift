@@ -87,6 +87,9 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(EventReducer.measuredSpeed(output: 20000, reasoning: 0, ms: 1000, ttft: 100, think: 0, firstText: 0, flow: 0), 0)
         // Non-stream (flow only at the tail) guard.
         XCTAssertEqual(EventReducer.measuredSpeed(output: 100, reasoning: 0, ms: 5000, ttft: 200, think: 0, firstText: 0, flow: 500), 0)
+        // Fast model after a long prompt prefill: short decode window but flow
+        // timing proves progressive streaming, so the speed is measured.
+        XCTAssertEqual(EventReducer.measuredSpeed(output: 42, reasoning: 35, ms: 5764, ttft: 5162, think: 0, firstText: 5331, flow: 447), 161)
         XCTAssertEqual(TextUtil.fmtSpeed(1234), "123词元/秒")
         XCTAssertEqual(TextUtil.fmtSpeed(12345), "1.2K词元/秒")
     }

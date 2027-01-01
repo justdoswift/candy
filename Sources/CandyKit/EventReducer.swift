@@ -138,7 +138,10 @@ public enum EventReducer {
         if tokens == 0 || w < 100 || tokens * 1000 > 10000 * w { return 0 }
         let tail = ms > from ? ms - from : 0
         if flow > 0 && flow * 4 < tail { return 0 }
-        if w < 1000 && start > 4 * w { return 0 }
+        // The held-window guard rejects non-stream bursts; when flow timing
+        // proves the reply streamed progressively, a short decode window after
+        // a long prompt prefill is a real (fast) speed, not a held burst.
+        if flow == 0 && w < 1000 && start > 4 * w { return 0 }
         if reasoning > 0 && firstText > 0 {
             let ftDelta = firstText > ttft ? firstText - ttft : 0
             if answer * ftDelta > 20 * reasoning * tail { return 0 }
