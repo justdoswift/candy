@@ -294,6 +294,9 @@ http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
         try await Task.sleep(nanoseconds: 400_000_000)
         h.store.state.input = "插队内容"
         h.store.steer()
+        // Steering must not clear the running status line above the composer.
+        XCTAssertTrue(h.store.state.running)
+        XCTAssertFalse(h.store.state.activity.isEmpty, "activity cleared after steer")
         let done = await waitUntil(20) { !h.store.state.running }
         XCTAssertTrue(done, "still running; lines=\(h.store.state.lines.map { "\($0.kind):\($0.text)" })")
         let reqs = readRequests(h.requestsLog)

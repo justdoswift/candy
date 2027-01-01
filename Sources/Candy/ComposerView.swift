@@ -57,6 +57,9 @@ struct ComposerView: View {
                 if !slashMatches.isEmpty {
                     slashPalette
                 }
+                if store.state.running {
+                    runningStatusLine
+                }
                 if !store.state.attachments.isEmpty {
                     attachmentStrip
                 }
@@ -246,6 +249,25 @@ struct ComposerView: View {
                 else { store.state.input = "/" + ac.cmd + (v.isEmpty ? "" : " " + v) }
             }
         )
+    }
+
+    /// Frozen status line pinned above the input box while a run is in flight:
+    /// 12px, left-aligned, never inside the placeholder.
+    private var runningStatusLine: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            Text(RunningStatusText.format(
+                activity: store.state.activity,
+                startedAt: store.state.runStartedAt,
+                thinkingTokens: store.state.thinkingTokens,
+                now: context.date
+            ))
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.muted)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 2)
+        }
     }
 
     @ViewBuilder private var input: some View {
@@ -771,7 +793,24 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.19"
+    static let version = "0.0.20"
+}
+
+/// Formats the frozen running status line above the input box (12px, left-aligned):
+/// 正在等待模型响应 · 3秒 / 正在思考 · 12秒 · 1,234 词元 / 正在运行 codemode · 1秒.
+enum RunningStatusText {
+    static func format(activity: String, startedAt: Date?, thinkingTokens: Int, now: Date) -> String {
+        let name = activity.isEmpty ? "正在思考" : activity
+        let secs = startedAt.map { max(0, Int(now.timeIntervalSince($0))) } ?? 0
+        let time = secs >= 60
+            ? "\(secs / 60)分" + String(format: "%02d", secs % 60) + "秒"
+            : "\(secs)秒"
+        var out = "\(name) · \(time)"
+        if (name == "正在思考" || name == "正在回答") && thinkingTokens > 0 {
+            out += " · \(TextUtil.fmtThousands(thinkingTokens)) 词元"
+        }
+        return out
+    }
 }
 
 /// Accepts files dragged onto the composer; skipped in offscreen snapshots
