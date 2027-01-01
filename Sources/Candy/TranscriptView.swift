@@ -6,25 +6,31 @@ struct TranscriptView: View {
     var bottomInset: CGFloat = 0
     @EnvironmentObject private var themes: ThemeController
 
+    @ViewBuilder private var rows: some View {
+        if store.state.lines.isEmpty {
+            Color.clear.frame(maxWidth: .infinity, minHeight: 1)
+        } else {
+            let lastAssistant = store.state.lines.lastIndex(where: { $0.kind == .assistant })
+            ForEach(Array(store.state.lines.enumerated()), id: \.element.id) { idx, ln in
+                LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
+                    .equatable()
+                    .id(ln.id)
+            }
+        }
+        if store.state.running {
+            // Text column starts at 24pt (18pt marker + 6pt spacing); the
+            // indicator's 16pt frame insets the 14pt circle by 1pt.
+            LoadingIndicator()
+                .padding(.top, 8)
+                .padding(.leading, 23)
+        }
+    }
+
+    /// Offscreen snapshot rendering: a plain VStack so ImageRenderer lays out
+    /// every line.
     @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if store.state.lines.isEmpty {
-                Color.clear.frame(maxWidth: .infinity, minHeight: 1)
-            } else {
-                ForEach(Array(store.state.lines.enumerated()), id: \.element.id) { idx, ln in
-                    let lastAssistant = store.state.lines.lastIndex(where: { $0.kind == .assistant })
-                    LineRowView(line: ln, prevKind: idx > 0 ? store.state.lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
-                        .equatable()
-                        .id(ln.id)
-                }
-            }
-            if store.state.running {
-                // Text column starts at 24pt (18pt marker + 6pt spacing); the
-                // indicator's 16pt frame insets the 14pt circle by 1pt.
-                LoadingIndicator()
-                    .padding(.top, 8)
-                    .padding(.leading, 23)
-            }
+            rows
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 28)
@@ -40,18 +46,24 @@ struct TranscriptView: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        content
-                            .background(GeometryReader { g in
-                                Color.clear.preference(key: TranscriptHeightKey.self, value: g.size.height)
-                            })
-                        // Scroll anchor at the very end of the padded content so
-                        // scrolling to bottom clears the floating composer.
+                    // Lazy so a long history only materializes the visible
+                    // lines: a plain VStack created hundreds of selectable text
+                    // views (hundreds of MB of CoreAnimation backing stores).
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        rows
+                        // Bottom padding inside the lazy content, then the scroll
+                        // anchor at the very end so scrolling to bottom clears
+                        // the floating composer.
+                        Color.clear.frame(height: 16 + bottomInset)
                         Color.clear
                             .frame(height: 1)
                             .id(Self.bottomAnchorID)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 28)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: TranscriptHeightKey.self, value: g.size.height)
+                    })
                 }
                 // Anchor at the bottom from the very first layout pass so the
                 // transcript never flashes its top before jumping to the end.

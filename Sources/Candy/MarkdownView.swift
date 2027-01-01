@@ -144,6 +144,25 @@ enum MarkdownRenderer {
     nonisolated(unsafe) private static var cache: [String: AttributedString] = [:]
     private static let cacheLock = NSLock()
 
+    nonisolated(unsafe) private static var inlineCache: [String: AttributedString] = [:]
+
+    /// Cached inline markdown render (table cells call this repeatedly while
+    /// SwiftUI re-measures layout; parsing markdown every time was the main
+    /// history-load slowdown).
+    static func inlineCached(_ source: String, size: CGFloat, weight: Font.Weight = .regular, color: Color, colorKey: String) -> AttributedString {
+        let weightKey = weight == .semibold ? "s" : "r"
+        let key = "\(Theme.isDark ? "d" : "l")|\(size)|\(weightKey)|\(colorKey)|\(source)"
+        cacheLock.lock()
+        if let hit = inlineCache[key] { cacheLock.unlock(); return hit }
+        cacheLock.unlock()
+        let value = inline(source, size: size, weight: weight, color: color)
+        cacheLock.lock()
+        if inlineCache.count > 600 { inlineCache.removeAll() }
+        inlineCache[key] = value
+        cacheLock.unlock()
+        return value
+    }
+
     static func renderCached(_ source: String) -> AttributedString {
         let key = "\(Theme.readingSize)|\(source)"
         cacheLock.lock()
@@ -178,19 +197,40 @@ enum MarkdownRenderer {
         }
     }
 
-    nonisolated(unsafe) private static var segCache: [String: [Segment]] = [:]
+    /// Precomputed segments plus their character counts, so body evaluations
+    /// don't recount AttributedString characters every time.
+    struct Prepared {
+        let segments: [Segment]
+        let counts: [Int]
+        let total: Int
+    }
 
-    static func segmentsCached(_ source: String) -> [Segment] {
+    nonisolated(unsafe) private static var segCache: [String: Prepared] = [:]
+
+    static func preparedCached(_ source: String) -> Prepared {
         let key = "\(Theme.readingSize)|\(source)"
         cacheLock.lock()
         if let hit = segCache[key] { cacheLock.unlock(); return hit }
         cacheLock.unlock()
-        let value = segments(source)
+        let segs = segments(source)
+        var counts: [Int] = []
+        counts.reserveCapacity(segs.count)
+        var total = 0
+        for seg in segs {
+            let n = seg.charCount
+            counts.append(n)
+            total += n
+        }
+        let value = Prepared(segments: segs, counts: counts, total: total)
         cacheLock.lock()
         if segCache.count > 200 { segCache.removeAll() }
         segCache[key] = value
         cacheLock.unlock()
         return value
+    }
+
+    static func segmentsCached(_ source: String) -> [Segment] {
+        preparedCached(source).segments
     }
 
     static func segments(_ source: String) -> [Segment] {
@@ -496,23 +536,23 @@ struct MarkdownTextView: View {
     @State private var revealTask: Task<Void, Never>?
 
     var body: some View {
-        let segments = MarkdownRenderer.segmentsCached(text)
-        let total = segments.reduce(0) { $0 + $1.charCount }
+        let prepared = MarkdownRenderer.preparedCached(text)
+        let segments = prepared.segments
+        let total = prepared.total
         let visibleCount = SnapshotContext.isRendering ? total : min(max(0, revealed), total)
         Group {
             if segments.count == 1, case .text(let full) = segments[0] {
-                Text(slice(full, visibleCount))
+                if visibleCount >= total { Text(full) } else { Text(slice(full, visibleCount)) }
+            } else if visibleCount >= total {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                        segmentView(seg, visible: -1)
+                    }
+                }
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(visibleParts(segments, visibleCount).enumerated()), id: \.offset) { _, part in
-                        switch part.segment {
-                        case .text(let a):
-                            Text(slice(a, part.visible))
-                                .lineSpacing(7)
-                        case .table(let headers, let rows):
-                            MarkdownTableView(headers: headers, rows: rows)
-                                .padding(.vertical, 32)
-                        }
+                    ForEach(Array(visibleParts(prepared, visibleCount).enumerated()), id: \.offset) { _, part in
+                        segmentView(part.segment, visible: part.visible)
                     }
                 }
             }
@@ -552,6 +592,21 @@ struct MarkdownTextView: View {
         .onDisappear { revealTask?.cancel() }
     }
 
+    @ViewBuilder
+    private func segmentView(_ seg: MarkdownRenderer.Segment, visible: Int) -> some View {
+        switch seg {
+        case .text(let a):
+            if visible < 0 {
+                Text(a).lineSpacing(7)
+            } else {
+                Text(slice(a, visible)).lineSpacing(7)
+            }
+        case .table(let headers, let rows):
+            MarkdownTableView(headers: headers, rows: rows)
+                .padding(.vertical, 32)
+        }
+    }
+
     private func slice(_ a: AttributedString, _ count: Int) -> AttributedString {
         let total = a.characters.count
         if count >= total { return a }
@@ -564,11 +619,11 @@ struct MarkdownTextView: View {
         let visible: Int
     }
 
-    private func visibleParts(_ segments: [MarkdownRenderer.Segment], _ visibleCount: Int) -> [VisiblePart] {
+    private func visibleParts(_ prepared: MarkdownRenderer.Prepared, _ visibleCount: Int) -> [VisiblePart] {
         var remaining = visibleCount
         var out: [VisiblePart] = []
-        for seg in segments {
-            let n = seg.charCount
+        for (i, seg) in prepared.segments.enumerated() {
+            let n = prepared.counts[i]
             if remaining <= 0 && n > 0 { break }
             let take = min(n, remaining)
             out.append(VisiblePart(segment: seg, visible: take))
@@ -581,7 +636,7 @@ struct MarkdownTextView: View {
     /// a large backlog is waiting (≈0.8s to catch up), ~30fps.
     private func startReveal() {
         revealTask?.cancel()
-        let target = MarkdownRenderer.segmentsCached(text).reduce(0) { $0 + $1.charCount }
+        let target = MarkdownRenderer.preparedCached(text).total
         if revealed == Int.max || revealed > target { revealed = 0 }
         revealTask = Task { @MainActor in
             var guardCount = 0
