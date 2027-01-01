@@ -44,6 +44,10 @@ struct ScrollFollowObserver: NSViewRepresentable {
             guard let sv = scrollView else { return }
             if let old = token { NotificationCenter.default.removeObserver(old) }
             sv.contentView.postsBoundsChangedNotifications = true
+            // Seed the origin so the very first user scroll-up is recognized
+            // as an upward move (without this, lastOriginY is nil and the
+            // first scroll away from the bottom is ignored).
+            lastOriginY = sv.contentView.bounds.origin.y
             token = NotificationCenter.default.addObserver(
                 forName: NSView.boundsDidChangeNotification,
                 object: sv.contentView,
@@ -62,7 +66,6 @@ struct ScrollFollowObserver: NSViewRepresentable {
             let y = visible.origin.y
             defer { lastOriginY = y }
             if distance <= 12 {
-                if let last = lastOriginY, abs(y - last) > 0.5 || distance == 0 { }
                 onAtBottom?()
                 return
             }

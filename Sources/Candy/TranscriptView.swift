@@ -46,27 +46,37 @@ struct TranscriptView: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    // Lazy so a long history only materializes the visible
-                    // lines: a plain VStack created hundreds of selectable text
-                    // views (hundreds of MB of CoreAnimation backing stores).
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        rows
-                        // Bottom padding inside the lazy content, then the scroll
-                        // anchor at the very end so scrolling to bottom clears
-                        // the floating composer.
-                        Color.clear.frame(height: 16 + bottomInset)
-                        Color.clear
-                            .frame(height: 1)
-                            .id(Self.bottomAnchorID)
+                    VStack(alignment: .leading, spacing: 0) {
+                        // Lazy so a long history only materializes the visible
+                        // lines: a plain VStack created hundreds of selectable text
+                        // views (hundreds of MB of CoreAnimation backing stores).
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            rows
+                            // Bottom padding inside the lazy content, then the scroll
+                            // anchor at the very end so scrolling to bottom clears
+                            // the floating composer.
+                            Color.clear.frame(height: 16 + bottomInset)
+                            Color.clear
+                                .frame(height: 1)
+                                .id(Self.bottomAnchorID)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 28)
+                        .background(GeometryReader { g in
+                            Color.clear.preference(key: TranscriptHeightKey.self, value: g.size.height)
+                        })
+                        // Must be a real child INSIDE the scroll content: a
+                        // background on the ScrollView (or on a LazyVStack row)
+                        // lives outside the NSScrollView hierarchy, so walking
+                        // superviews never finds it and the observer silently
+                        // never attaches.
+                        ScrollFollowObserver(
+                            onAwayFromBottom: { if store.state.autoScroll { store.state.autoScroll = false } },
+                            onAtBottom: { if !store.state.autoScroll { store.state.autoScroll = true } }
+                        )
+                        .frame(width: 1, height: 1)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 28)
-                    .background(GeometryReader { g in
-                        Color.clear.preference(key: TranscriptHeightKey.self, value: g.size.height)
-                    })
                 }
-                // Anchor at the bottom from the very first layout pass so the
-                // transcript never flashes its top before jumping to the end.
                 .defaultScrollAnchor(.bottom)
                 .opacity(store.state.bootstrapped ? 1 : 0)
                 // Follow the content height, so streaming text growing inside
@@ -90,10 +100,6 @@ struct TranscriptView: View {
                     store.state.autoScroll = true
                     scrollToBottom(proxy, animated: false)
                 }
-                .background(ScrollFollowObserver(
-                    onAwayFromBottom: { if store.state.autoScroll { store.state.autoScroll = false } },
-                    onAtBottom: { if !store.state.autoScroll { store.state.autoScroll = true } }
-                ))
                 .onAppear {
                     store.state.autoScroll = true
                     scrollToBottom(proxy, animated: false)
