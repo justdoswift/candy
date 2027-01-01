@@ -89,6 +89,8 @@ public enum Wire {
             } else if role == "assistant" {
                 out.append(Line(kind: .assistant, marker: " ", text: content))
                 out.append(Line(kind: .gap, marker: " ", text: ""))
+            } else if role == "hint" {
+                out.append(Line(kind: .hint, marker: " ", text: content, dividerBefore: true))
             }
         }
         return out

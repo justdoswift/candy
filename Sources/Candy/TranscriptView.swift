@@ -27,15 +27,19 @@ struct TranscriptView: View {
             // session reuse the previous rows' views and cached heights, which
             // rendered new text over old positions.
             ForEach(Array(lines.enumerated()), id: \.element.id) { idx, ln in
-                LineRowView(line: ln, prevKind: idx > 0 ? lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
-                    .equatable()
+                // The empty assistant placeholder only marks where the reply
+                // will stream in; rendering it would leave a blank block
+                // between the user's message and the loading dots.
+                if !(ln.kind == .assistant && ln.text.isEmpty) {
+                    LineRowView(line: ln, prevKind: idx > 0 ? lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
+                        .equatable()
+                }
             }
         }
         if store.state.running {
-            // Text column starts at 24pt (18pt marker + 6pt spacing); the
-            // indicator's 16pt frame insets the 14pt circle by 1pt.
+            // Text column starts at 24pt (18pt marker + 6pt spacing).
             LoadingIndicator()
-                .padding(.top, 8)
+                .padding(.top, 12)
                 .padding(.leading, 23)
         }
     }
@@ -108,6 +112,12 @@ struct TranscriptView: View {
             }
             .onChange(of: store.state.scrollTick) { _, _ in
                 bottomTick &+= 1
+            }
+            // Older history was prepended above the visible rows: stay pinned
+            // to the bottom only while following the tail; never yank a user
+            // who has scrolled up to read.
+            .onChange(of: store.state.prependTick) { _, _ in
+                if store.state.autoScroll { bottomTick &+= 1 }
             }
             // When the composer height is measured/updated, the bottom
             // padding changes: keep the view pinned to the bottom so the
@@ -331,6 +341,34 @@ struct LineRowView: View, Equatable {
 /// Left-aligned loading icon shown at the bottom of the transcript while a
 /// turn is running (no text).
 struct LoadingIndicator: View {
+    var size: CGFloat = 14
+    /// Eclipse-style: two dots breathing in opposite phase, one small and
+    /// muted, one larger and bright (~1.1s cycle).
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let phase = (sin(t * 2 * Double.pi / 1.1) + 1) / 2
+            let small = 0.55 + 0.45 * (1 - phase)
+            let big = 0.55 + 0.45 * phase
+            HStack(spacing: size * 0.2) {
+                Circle()
+                    .fill(Theme.muted.opacity(0.6))
+                    .frame(width: size * 0.56, height: size * 0.56)
+                    .scaleEffect(small)
+                Circle()
+                    .fill(Theme.ink2)
+                    .frame(width: size * 0.84, height: size * 0.84)
+                    .scaleEffect(big)
+            }
+            .frame(width: size * 1.8, height: size)
+        }
+        .frame(width: size * 1.8, height: size)
+        .accessibilityLabel("加载中")
+    }
+}
+
+/// The original rotating arc, still used in the session list.
+struct ArcSpinner: View {
     var size: CGFloat = 14
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in

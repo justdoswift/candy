@@ -144,6 +144,9 @@ struct ThemePalette: Equatable {
 
 enum Theme {
     nonisolated(unsafe) static var current: ThemePalette = .candy
+    /// Theme identity for render caches that bake colors in (Markdown
+    /// AttributedStrings): switching theme must not reuse another theme's ink.
+    nonisolated(unsafe) static var cacheToken: String = "candy"
     /// Reading font size for assistant markdown (12–20, default 15).
     nonisolated(unsafe) static var readingSize: CGFloat = 15
 
@@ -174,6 +177,7 @@ enum Theme {
     static let sans = Font.system(size: 13)
 
     static func apply(_ theme: RexTheme) {
+        cacheToken = theme.id
         if theme.id == ThemeController.candyThemeID {
             current = .candy
         } else if theme.id == ThemeController.candyDarkThemeID {

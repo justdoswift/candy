@@ -128,9 +128,9 @@ enum MarkdownRenderer {
 
     // Keys hold the source string by reference (COW) instead of building a
     // concatenated key that copied every long message on each body evaluation.
-    private struct RenderKey: Hashable { let size: CGFloat; let source: String }
-    private struct InlineKey: Hashable { let dark: Bool; let size: CGFloat; let weightKey: String; let colorKey: String; let source: String }
-    private struct PreparedKey: Hashable { let size: CGFloat; let source: String }
+    private struct RenderKey: Hashable { let token: String; let size: CGFloat; let source: String }
+    private struct InlineKey: Hashable { let token: String; let size: CGFloat; let weightKey: String; let colorKey: String; let source: String }
+    private struct PreparedKey: Hashable { let token: String; let size: CGFloat; let source: String }
 
     nonisolated(unsafe) private static var cache: [RenderKey: AttributedString] = [:]
     nonisolated(unsafe) private static var renderOrder: [RenderKey] = []
@@ -144,7 +144,7 @@ enum MarkdownRenderer {
     /// history-load slowdown).
     static func inlineCached(_ source: String, size: CGFloat, weight: Font.Weight = .regular, color: Color, colorKey: String) -> AttributedString {
         let weightKey = weight == .semibold ? "s" : "r"
-        let key = InlineKey(dark: Theme.isDark, size: size, weightKey: weightKey, colorKey: colorKey, source: source)
+        let key = InlineKey(token: Theme.cacheToken, size: size, weightKey: weightKey, colorKey: colorKey, source: source)
         cacheLock.lock()
         if let hit = inlineCache[key] { cacheLock.unlock(); return hit }
         cacheLock.unlock()
@@ -162,7 +162,7 @@ enum MarkdownRenderer {
     }
 
     static func renderCached(_ source: String) -> AttributedString {
-        let key = RenderKey(size: Theme.readingSize, source: source)
+        let key = RenderKey(token: Theme.cacheToken, size: Theme.readingSize, source: source)
         cacheLock.lock()
         if let hit = cache[key] { cacheLock.unlock(); return hit }
         cacheLock.unlock()
@@ -212,7 +212,7 @@ enum MarkdownRenderer {
     nonisolated(unsafe) private static var segOrder: [PreparedKey] = []
 
     static func preparedCached(_ source: String) -> Prepared {
-        let key = PreparedKey(size: Theme.readingSize, source: source)
+        let key = PreparedKey(token: Theme.cacheToken, size: Theme.readingSize, source: source)
         cacheLock.lock()
         if let hit = segCache[key] { cacheLock.unlock(); return hit }
         cacheLock.unlock()

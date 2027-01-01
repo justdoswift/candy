@@ -204,7 +204,7 @@ struct SessionRowView: View {
                         Color.clear.frame(width: 6, height: 6)
                     }
                     if running {
-                        LoadingIndicator(size: 13)
+                        ArcSpinner(size: 13)
                     } else {
                         KiwiLogo(size: 14)
                             .opacity(idle ? 0.55 : 1)

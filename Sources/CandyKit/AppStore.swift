@@ -16,6 +16,100 @@ public final class AppStore: ObservableObject {
     private var pendingNewModel: String = ""
     private var pendingNewThinking: String = ""
     private var compactingSessions: Set<String> = []
+    /// Generation of the history paging loop per session; bumping it cancels
+    /// any in-flight paging (session switched, new message sent, reload).
+    private var historyGen: [String: Int] = [:]
+    private let historyTailSize = 40
+    private let historyOlderSize = 60
+
+    private struct HistoryPage {
+        let lines: [Line]
+        let count: Int
+        let total: Int
+    }
+
+    private func bumpHistoryGen(_ sid: String) -> Int {
+        let gen = (historyGen[sid] ?? 0) + 1
+        historyGen[sid] = gen
+        return gen
+    }
+
+    /// Requests one page of display history counted from the end. Falls back to
+    /// a full session.load when the kiwi binary has no session.page method.
+    private func fetchHistoryPage(_ sid: String, offset: Int, limit: Int, attempt: Int = 0) async -> HistoryPage? {
+        let c = sessionClient(sid)
+        let req = Wire.requestPage(id: c.nextID(), session: sid, offset: offset, limit: limit)
+        let raw = await c.send(req)
+        if let last = raw.last, let obj = Wire.parse(last), Wire.bool(obj["ok"], fallback: false),
+           let res = obj["result"] as? [String: Any] {
+            let arr = res["lines"] as? [[String: Any]] ?? []
+            return HistoryPage(lines: Wire.messages(fromArray: arr), count: Wire.int(res["count"]), total: Wire.int(res["total"]))
+        }
+        if offset == 0 {
+            // Older kiwi: full load (also the retry path when the process
+            // exited before answering).
+            let full = await c.send(Wire.requestLoad(id: c.nextID(), session: sid))
+            if let lastF = full.last, let objF = Wire.parse(lastF), Wire.bool(objF["ok"], fallback: false) {
+                let lines = Wire.messages(fromResponse: objF)
+                return HistoryPage(lines: lines, count: lines.count, total: lines.count)
+            }
+            if attempt < 1 && raw.isEmpty {
+                return await fetchHistoryPage(sid, offset: offset, limit: limit, attempt: attempt + 1)
+            }
+        }
+        return nil
+    }
+
+    /// Shows the newest page of a session right away (so the latest messages
+    /// are on screen immediately), then pages older history in behind it.
+    private func loadHistoryTail(_ sid: String, gen: Int) async {
+        let page = await fetchHistoryPage(sid, offset: 0, limit: historyTailSize)
+        // A send or another load may have started while the page was in
+        // flight: never overwrite those lines with a stale page.
+        guard state.current == sid, historyGen[sid] == gen, !(state.runtimes[sid]?.running ?? false) else { return }
+        guard let page else {
+            var rt = state.runtimes[sid] ?? SessionRuntime()
+            rt.pending = .none
+            EventReducer.pushError(&rt, "加载历史消息失败，请重试")
+            state.runtimes[sid] = rt
+            return
+        }
+        var rt = state.runtimes[sid] ?? SessionRuntime()
+        rt.lines = page.lines
+        rt.newest = -1
+        rt.newAssistantLine = false
+        rt.pending = .none
+        rt.autoScroll = true
+        rt.scrollTick &+= 1
+        state.runtimes[sid] = rt
+        if page.count > 0 && page.count < page.total {
+            Task { @MainActor [weak self] in
+                await self?.loadOlderHistory(sid, gen: gen, startOffset: page.count, total: page.total)
+            }
+        }
+    }
+
+    /// Prepends older pages above the visible rows. Pauses while the user is
+    /// scrolled away from the bottom, so prepending never moves what they read.
+    private func loadOlderHistory(_ sid: String, gen: Int, startOffset: Int, total: Int) async {
+        var offset = startOffset
+        while offset < total {
+            guard historyGen[sid] == gen, state.current == sid else { return }
+            if !state.autoScroll {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                continue
+            }
+            guard let page = await fetchHistoryPage(sid, offset: offset, limit: historyOlderSize) else { return }
+            guard historyGen[sid] == gen, state.current == sid else { return }
+            if page.count == 0 { return }
+            var rt = state.runtimes[sid] ?? SessionRuntime()
+            rt.lines = page.lines + rt.lines
+            rt.prependTick &+= 1
+            state.runtimes[sid] = rt
+            offset += page.count
+            try? await Task.sleep(nanoseconds: 16_000_000)
+        }
+    }
     @Published public var resourceSnapshot: ResourceSnapshot = .empty
     private var resourceTask: Task<Void, Never>?
     /// One persistent kiwi process per session that has sent a prompt, so
@@ -235,25 +329,13 @@ public final class AppStore: ObservableObject {
             state.current = first.id
             AppStore.cacheSetting("lastSession", first.id, env: env)
             applyProject(for: first.id)
-            let sc = sessionClient(first.id)
             // Reveal the window with the loading state before awaiting the
-            // history, so startup never shows a blank frame.
+            // history, so startup never shows a blank frame. Only the newest
+            // page is awaited here; older pages stream in afterwards.
             state.pending = .load
             state.bootstrapped = true
-            let r2 = await sc.call(Wire.requestLoad(id: sc.nextID(), session: first.id))
-            if let obj = Wire.parse(r2) {
-                // Write to the session we loaded, not whatever is current now:
-                // the user may have switched sessions while this load was awaiting.
-                var rt = state.runtimes[first.id] ?? SessionRuntime()
-                rt.lines = Wire.messages(fromResponse: obj)
-                rt.newest = -1
-                rt.newAssistantLine = false
-                rt.pending = .none
-                rt.autoScroll = true
-                state.runtimes[first.id] = rt
-                if state.current == first.id { state.scrollTick &+= 1 }
-            }
-            if state.current == first.id, state.pending == .load { state.pending = .none }
+            let gen = bumpHistoryGen(first.id)
+            await loadHistoryTail(first.id, gen: gen)
         }
         adoptOrphanSessions()
         state.status = .ready
@@ -570,6 +652,9 @@ public final class AppStore: ObservableObject {
         state.attachments = []
         state.todos = []
         state.stopRequested = false
+        // A new turn appends to the session file: stop any older-history
+        // paging so offsets from the end stay valid.
+        _ = bumpHistoryGen(state.current)
         state.lines.append(Line(kind: .user, marker: "❯", text: payload.display))
         state.lines.append(Line(kind: .assistant, marker: " ", text: ""))
         state.newest = state.lines.count - 2
@@ -687,29 +772,18 @@ public final class AppStore: ObservableObject {
         AppStore.cacheSetting("lastSession", id, env: env)
         applyProject(for: id)
         state.autoScroll = true
-        let c = sessionClient(id)
         if !state.running {
-            // Show this session's page (with the loading state) first; the
-            // history request goes out on a later turn so switching never
+            // Render this session's page (with the loading state) first; the
+            // tail page request goes out on a later turn so switching never
             // blocks the first frame.
             state.pending = .load
+            let gen = bumpHistoryGen(id)
             let box = self
             Task { @MainActor in
                 await Task.yield()
                 try? await Task.sleep(nanoseconds: 16_000_000)
-                guard box.state.current == id, box.state.pending == .load else { return }
-                let req = Wire.requestLoad(id: c.nextID(), session: id)
-                Task.detached { await box.runSession(req, session: id, client: c, kind: .load) }
-            }
-            // Safety net: if the load response is somehow lost, retry once
-            // instead of leaving the transcript blank forever.
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                guard box.state.current == id, box.state.pending == .load else { return }
-                let c2 = box.sessionClient(id)
-                let retry = Wire.requestLoad(id: c2.nextID(), session: id)
-                let b2 = box
-                Task.detached { await b2.runSession(retry, session: id, client: c2, kind: .load) }
+                guard box.state.current == id, box.historyGen[id] == gen else { return }
+                await box.loadHistoryTail(id, gen: gen)
             }
         }
     }

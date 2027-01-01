@@ -213,7 +213,10 @@ enum SnapshotRunner {
         }
         let width = argValue("--width") ?? 1080
         let height = argValue("--height") ?? 720
-        let themeID = scenario == "themedark" ? "abyssal-trench" : (scenario == "candydark" ? ThemeController.candyDarkThemeID : ThemeController.candyThemeID)
+        var themeID = scenario == "themedark" ? "abyssal-trench" : (scenario == "candydark" ? ThemeController.candyDarkThemeID : ThemeController.candyThemeID)
+        if let ti = CommandLine.arguments.firstIndex(of: "--theme"), ti + 1 < CommandLine.arguments.count {
+            themeID = CommandLine.arguments[ti + 1]
+        }
         let themes = ThemeController(env: ["CANDY_HOME": "/tmp/candy-snapshot-none"], overrideID: themeID)
         SnapshotContext.isRendering = true
         let view = RootView(store: store, themes: themes)

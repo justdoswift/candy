@@ -41,6 +41,8 @@ struct ScrollFollowObserver: NSViewRepresentable {
         var autoScroll: Bool = true
         private weak var scrollView: NSScrollView?
         nonisolated(unsafe) private var token: NSObjectProtocol?
+        nonisolated(unsafe) private var docToken: NSObjectProtocol?
+        nonisolated(unsafe) private var clipToken: NSObjectProtocol?
         nonisolated(unsafe) private var gestureMonitor: Any?
         private var lastOriginY: CGFloat?
         /// Timestamp of the last real user scroll gesture (wheel/drag). While
@@ -61,6 +63,8 @@ struct ScrollFollowObserver: NSViewRepresentable {
         deinit {
             if let m = gestureMonitor { NSEvent.removeMonitor(m) }
             if let t = token { NotificationCenter.default.removeObserver(t) }
+            if let t = docToken { NotificationCenter.default.removeObserver(t) }
+            if let t = clipToken { NotificationCenter.default.removeObserver(t) }
         }
 
         /// Local monitor for scroll wheel and drag: unlike NSApp.currentEvent
@@ -125,6 +129,41 @@ struct ScrollFollowObserver: NSViewRepresentable {
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.handleBoundsChange() }
             }
+            // Content height (a newly loaded page, an older page prepended
+            // above, streaming text) and viewport height change during layout.
+            // Re-pin inside that same layout pass so no frame ever shows the
+            // top of the transcript (or a shifted position) before snapping
+            // back to the bottom.
+            if let d = sv.documentView {
+                docToken = NotificationCenter.default.addObserver(
+                    forName: NSView.frameDidChangeNotification,
+                    object: d,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.handleContentResize() }
+                }
+            }
+            clipToken = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: sv.contentView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.handleContentResize() }
+            }
+        }
+
+        /// Keeps a bottom-following transcript glued to the bottom when its
+        /// content or viewport height changes, synchronously, so the wrong
+        /// scroll position is never drawn.
+        private func handleContentResize() {
+            guard autoScroll, !userIsScrolling else { return }
+            guard let sv = scrollView, let doc = sv.documentView else { return }
+            let clip = sv.contentView
+            let maxY = max(0, doc.frame.height - clip.bounds.height)
+            if abs(clip.bounds.origin.y - maxY) < 0.5 { return }
+            lastProgrammaticScrollAt = CACurrentMediaTime()
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: maxY))
+            sv.reflectScrolledClipView(clip)
         }
 
         private func handleBoundsChange() {
@@ -158,6 +197,8 @@ struct ScrollFollowObserver: NSViewRepresentable {
             if newWindow == nil {
                 if let m = gestureMonitor { NSEvent.removeMonitor(m); gestureMonitor = nil }
                 if let token { NotificationCenter.default.removeObserver(token); self.token = nil }
+                if let t = docToken { NotificationCenter.default.removeObserver(t); self.docToken = nil }
+                if let t = clipToken { NotificationCenter.default.removeObserver(t); self.clipToken = nil }
                 scrollView = nil
                 lastOriginY = nil
             }
