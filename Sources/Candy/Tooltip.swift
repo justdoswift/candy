@@ -33,6 +33,7 @@ struct FastTooltipModifier: ViewModifier {
     let text: String
     @EnvironmentObject private var tooltip: TooltipModel
     @State private var frame: CGRect = .zero
+    @State private var hovering = false
 
     func body(content: Content) -> some View {
         content
@@ -42,7 +43,16 @@ struct FastTooltipModifier: ViewModifier {
                     .onChange(of: geo.frame(in: .named("root"))) { _, newValue in frame = newValue }
             })
             .onHover { inside in
+                hovering = inside
                 tooltip.hover(text, rect: frame, inside: inside)
+            }
+            // The label changes while hovered (e.g. 停止 → 发送 when a run
+            // ends). SwiftUI does not re-fire onHover for that, so refresh
+            // the bubble explicitly instead of leaving the stale text behind.
+            .onChange(of: text) { oldValue, newValue in
+                guard hovering else { return }
+                tooltip.hover(oldValue, rect: frame, inside: false)
+                tooltip.hover(newValue, rect: frame, inside: true)
             }
     }
 }
