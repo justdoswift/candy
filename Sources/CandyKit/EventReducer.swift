@@ -72,6 +72,31 @@ public enum EventReducer {
             if !err.isEmpty {
                 s.lines.append(Line(kind: .error, marker: "!", text: "工具执行出错：\(TextUtil.clipPreview(err, max: 120))"))
             }
+        case "background.start":
+            let pid = Wire.string(object["pid"])
+            let command = Wire.string(object["command"])
+            if !pid.isEmpty {
+                if let idx = s.backgroundJobs.firstIndex(where: { $0.pid == pid }) {
+                    s.backgroundJobs[idx].command = command
+                    s.backgroundJobs[idx].state = "running"
+                    s.backgroundJobs[idx].exitCode = nil
+                } else {
+                    s.backgroundJobs.append(BackgroundJob(pid: pid, command: command, state: "running"))
+                }
+            }
+        case "background.update":
+            let pid = Wire.string(object["pid"])
+            let rawState = Wire.string(object["state"])
+            let state = rawState.isEmpty ? "done" : rawState
+            let code: Int? = object["exit_code"] == nil ? nil : Wire.int(object["exit_code"])
+            if !pid.isEmpty {
+                if let idx = s.backgroundJobs.firstIndex(where: { $0.pid == pid }) {
+                    s.backgroundJobs[idx].state = state
+                    if let code { s.backgroundJobs[idx].exitCode = code }
+                } else {
+                    s.backgroundJobs.append(BackgroundJob(pid: pid, command: "", state: state, exitCode: code))
+                }
+            }
         case "turn.end":
             let pt = Wire.int(object["prompt_tokens"])
             let ct = Wire.int(object["completion_tokens"])

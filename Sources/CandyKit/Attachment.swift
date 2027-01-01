@@ -39,6 +39,21 @@ public struct TodoItem: Sendable, Equatable {
     }
 }
 
+public struct BackgroundJob: Sendable, Equatable {
+    public var pid: String
+    public var command: String
+    /// running | done | failed
+    public var state: String
+    public var exitCode: Int?
+
+    public init(pid: String, command: String, state: String, exitCode: Int? = nil) {
+        self.pid = pid
+        self.command = command
+        self.state = state
+        self.exitCode = exitCode
+    }
+}
+
 public struct AttachmentPayload: Sendable, Equatable {
     public var display: String
     public var prompt: String

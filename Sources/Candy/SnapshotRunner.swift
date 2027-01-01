@@ -177,6 +177,10 @@ enum SnapshotRunner {
                 TodoItem(text: "实现图片与文件附件", status: "in_progress"),
                 TodoItem(text: "补单元测试", status: "pending"),
             ]
+            s.backgroundJobs = [
+                BackgroundJob(pid: "82468", command: "swift build -c release", state: "running"),
+                BackgroundJob(pid: "82111", command: "swift test", state: "done", exitCode: 0),
+            ]
             s.input = "看看这张图和这个文件"
         default:
             break

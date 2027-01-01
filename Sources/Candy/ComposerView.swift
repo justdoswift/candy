@@ -53,6 +53,10 @@ struct ComposerView: View {
                 TodoPanel(todos: store.state.todos)
                     .padding(.bottom, 8)
             }
+            if !store.state.backgroundJobs.isEmpty {
+                BackgroundPanel(jobs: store.state.backgroundJobs)
+                    .padding(.bottom, 8)
+            }
             VStack(spacing: 8) {
                 if !slashMatches.isEmpty {
                     slashPalette
@@ -789,7 +793,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.41"
+    static let version = "0.0.42"
 }
 
 /// Formats the frozen running status line above the input box (12px, left-aligned):
@@ -874,6 +878,73 @@ struct TodoPanel: View {
         case "in_progress": return "circle.lefthalf.filled"
         default: return "circle"
         }
+    }
+}
+
+/// Background bash jobs started by the agent (tools.bash background:true),
+/// shown above the composer like the todo list.
+struct BackgroundPanel: View {
+    let jobs: [BackgroundJob]
+
+    private var running: Int { jobs.filter { $0.state == "running" }.count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "gearshape.2")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                Text("后台任务")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.ink2)
+                Text(running > 0 ? "\(running) 运行中 · \(jobs.count)" : "\(jobs.count)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 0)
+            }
+            ForEach(Array(jobs.enumerated()), id: \.offset) { _, j in
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Image(systemName: icon(j.state))
+                        .font(.system(size: 11))
+                        .foregroundStyle(stateColor(j.state))
+                        .frame(width: 14, alignment: .leading)
+                    Text(label(j))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(j.state == "running" ? Theme.ink : Theme.ink2)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if let code = j.exitCode, j.state != "running" {
+                        Text(code == 0 ? "完成" : "退出 \(code)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(GlassSurface(radius: 16))
+    }
+
+    private func icon(_ state: String) -> String {
+        switch state {
+        case "done": return "checkmark.circle.fill"
+        case "failed": return "xmark.circle.fill"
+        default: return "circle.dotted"
+        }
+    }
+
+    private func stateColor(_ state: String) -> Color {
+        if state == "running" { return Theme.accent }
+        if state == "failed" { return Theme.err }
+        return Theme.muted
+    }
+
+    private func label(_ j: BackgroundJob) -> String {
+        if j.command.isEmpty { return "pid \(j.pid)" }
+        return j.command
     }
 }
 

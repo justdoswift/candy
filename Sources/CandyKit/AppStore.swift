@@ -718,6 +718,7 @@ public final class AppStore: ObservableObject {
         state.input = ""
         state.attachments = []
         state.todos = []
+        state.backgroundJobs = []
         state.stopRequested = false
         // A new turn appends to the session file: stop any older-history
         // paging so offsets from the end stay valid.
