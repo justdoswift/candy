@@ -6,23 +6,39 @@ import AppKit
 struct ScrollFollowObserver: NSViewRepresentable {
     let onAwayFromBottom: () -> Void
     let onAtBottom: () -> Void
+    /// Increment to request an AppKit-level scroll to the bottom. More
+    /// reliable than ScrollViewProxy for very long LazyVStack histories whose
+    /// bottom anchor may not be materialized yet.
+    var bottomTick: Int = 0
+    var autoScroll: Bool = true
 
     func makeNSView(context: Context) -> ObserverView {
         let v = ObserverView()
         v.onAwayFromBottom = onAwayFromBottom
         v.onAtBottom = onAtBottom
+        v.bottomTick = bottomTick
+        v.lastBottomTick = bottomTick
+        v.autoScroll = autoScroll
         return v
     }
 
     func updateNSView(_ nsView: ObserverView, context: Context) {
         nsView.onAwayFromBottom = onAwayFromBottom
         nsView.onAtBottom = onAtBottom
+        nsView.autoScroll = autoScroll
         nsView.attach()
+        if nsView.bottomTick != bottomTick {
+            nsView.bottomTick = bottomTick
+            nsView.scrollToBottomSoon()
+        }
     }
 
     final class ObserverView: NSView {
         var onAwayFromBottom: (() -> Void)?
         var onAtBottom: (() -> Void)?
+        var bottomTick: Int = 0
+        var lastBottomTick: Int = 0
+        var autoScroll: Bool = true
         private weak var scrollView: NSScrollView?
         private var token: NSObjectProtocol?
         private var lastOriginY: CGFloat?
@@ -33,6 +49,21 @@ struct ScrollFollowObserver: NSViewRepresentable {
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func scrollToBottomSoon() {
+            DispatchQueue.main.async { [weak self] in self?.scrollToBottomNow() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in self?.scrollToBottomNow() }
+        }
+
+        private func scrollToBottomNow() {
+            guard autoScroll else { return }
+            attach()
+            guard let sv = scrollView, let doc = sv.documentView else { return }
+            let clip = sv.contentView
+            let maxY = max(0, doc.frame.height - clip.bounds.height)
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: maxY))
+            sv.reflectScrolledClipView(clip)
+        }
 
         func attach() {
             if scrollView != nil, token != nil { return }

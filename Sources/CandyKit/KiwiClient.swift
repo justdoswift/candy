@@ -92,7 +92,11 @@ public final class KiwiClient: @unchecked Sendable {
     public let env: [String: String]
     public let versionLabel: String
     public var cwd: String = ""
-    private var nextRequestID: Int = 1
+    // Request ids must be unique across ALL clients: a control request can be
+    // sent on a reused session process, and duplicate ids made one response
+    // satisfy two pending boxes (e.g. a list response completing session.load).
+    nonisolated(unsafe) private static var nextRequestID: Int = 1
+    private static let idLock = NSLock()
     private var process: Process?
     private var processCwd: String?
     private var inPipe: Pipe?
@@ -147,9 +151,9 @@ public final class KiwiClient: @unchecked Sendable {
     }
 
     public func nextID() -> Int {
-        lock.lock(); defer { lock.unlock() }
-        let id = nextRequestID
-        nextRequestID += 1
+        KiwiClient.idLock.lock(); defer { KiwiClient.idLock.unlock() }
+        let id = KiwiClient.nextRequestID
+        KiwiClient.nextRequestID += 1
         return id
     }
 

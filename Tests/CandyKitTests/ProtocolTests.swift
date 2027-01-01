@@ -144,6 +144,20 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(TextUtil.fmtThousands(1234567), "1,234,567")
     }
 
+    func testRequestIDsAreUniqueAcrossClients() {
+        // Control requests may ride on a reused session process, so ids from
+        // different clients must never collide (a duplicate id could let a
+        // session.list response complete an in-flight session.load).
+        let a = KiwiClient(binary: "/usr/bin/false")
+        let b = KiwiClient(binary: "/usr/bin/false")
+        var seen = Set<Int>()
+        for _ in 0..<20 {
+            seen.insert(a.nextID())
+            seen.insert(b.nextID())
+        }
+        XCTAssertEqual(seen.count, 40)
+    }
+
     func testBundledKiwiResolution() {
         XCTAssertEqual(KiwiLocator.bundledPath(executable: "/Applications/Candy.app/Contents/MacOS/Candy"), "/Applications/Candy.app/Contents/Resources/bin/kiwi")
         XCTAssertEqual(KiwiLocator.bundledPath(executable: "/tmp/candy"), "/tmp/kiwi")

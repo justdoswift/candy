@@ -236,7 +236,11 @@ public final class AppStore: ObservableObject {
             AppStore.cacheSetting("lastSession", first.id, env: env)
             applyProject(for: first.id)
             let sc = sessionClient(first.id)
-            let r2 = await sc.call(Wire.requestLoad(id: 2, session: first.id))
+            // Reveal the window with the loading state before awaiting the
+            // history, so startup never shows a blank frame.
+            state.pending = .load
+            state.bootstrapped = true
+            let r2 = await sc.call(Wire.requestLoad(id: sc.nextID(), session: first.id))
             if let obj = Wire.parse(r2) {
                 // Write to the session we loaded, not whatever is current now:
                 // the user may have switched sessions while this load was awaiting.
@@ -247,8 +251,9 @@ public final class AppStore: ObservableObject {
                 rt.pending = .none
                 rt.autoScroll = true
                 state.runtimes[first.id] = rt
-                state.scrollTick &+= 1
+                if state.current == first.id { state.scrollTick &+= 1 }
             }
+            if state.current == first.id, state.pending == .load { state.pending = .none }
         }
         adoptOrphanSessions()
         state.status = .ready
@@ -684,10 +689,28 @@ public final class AppStore: ObservableObject {
         state.autoScroll = true
         let c = sessionClient(id)
         if !state.running {
+            // Show this session's page (with the loading state) first; the
+            // history request goes out on a later turn so switching never
+            // blocks the first frame.
             state.pending = .load
-            let req = Wire.requestLoad(id: c.nextID(), session: id)
             let box = self
-            Task.detached { await box.runSession(req, session: id, client: c, kind: .load) }
+            Task { @MainActor in
+                await Task.yield()
+                try? await Task.sleep(nanoseconds: 16_000_000)
+                guard box.state.current == id, box.state.pending == .load else { return }
+                let req = Wire.requestLoad(id: c.nextID(), session: id)
+                Task.detached { await box.runSession(req, session: id, client: c, kind: .load) }
+            }
+            // Safety net: if the load response is somehow lost, retry once
+            // instead of leaving the transcript blank forever.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                guard box.state.current == id, box.state.pending == .load else { return }
+                let c2 = box.sessionClient(id)
+                let retry = Wire.requestLoad(id: c2.nextID(), session: id)
+                let b2 = box
+                Task.detached { await b2.runSession(retry, session: id, client: c2, kind: .load) }
+            }
         }
     }
 
@@ -940,7 +963,7 @@ public final class AppStore: ObservableObject {
 
     /// A session run on its own kiwi process, so runs in different sessions
     /// stream in parallel.
-    private func runSession(_ request: String, session sid: String, client c: KiwiClient, kind: Pending = .send) async {
+    private func runSession(_ request: String, session sid: String, client c: KiwiClient, kind: Pending = .send, attempt: Int = 0) async {
         let buffer = LineBuffer()
         let flusher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -950,11 +973,46 @@ public final class AppStore: ObservableObject {
                 for raw in lines { self.handleSessionLine(raw, session: sid, kind: kind) }
             }
         }
-        _ = await c.sendStreaming(request) { raw in
+        let collected = await c.sendStreaming(request) { raw in
             buffer.append(raw)
         }
         flusher.cancel()
         for raw in buffer.drain() { handleSessionLine(raw, session: sid, kind: kind) }
+        // If the process exited (idle exit / crash) before answering, the
+        // request has no final response and the runtime would stay in
+        // running/pending forever. Recover instead of leaving a blank session.
+        let rid = Wire.parse(request).map { Wire.int($0["id"]) } ?? 0
+        var gotFinal = false
+        var wasCancelled = false
+        for raw in collected {
+            if raw.contains("\"type\":\"cancelled\"") { wasCancelled = true }
+            if let obj = Wire.parse(raw), Wire.string(obj["type"]) == "response", Wire.int(obj["id"]) == rid {
+                gotFinal = true
+            }
+        }
+        if gotFinal || wasCancelled { return }
+        if kind == .load {
+            if attempt < 1 {
+                let c2 = sessionClient(sid)
+                let retry = Wire.requestLoad(id: c2.nextID(), session: sid)
+                await runSession(retry, session: sid, client: c2, kind: .load, attempt: attempt + 1)
+            } else {
+                var rt = state.runtimes[sid] ?? SessionRuntime()
+                rt.pending = .none
+                EventReducer.pushError(&rt, "加载历史消息失败，请重试")
+                state.runtimes[sid] = rt
+            }
+            return
+        }
+        var rt = state.runtimes[sid] ?? SessionRuntime()
+        rt.running = false
+        rt.status = .error
+        rt.activity = ""
+        rt.runStartedAt = nil
+        rt.pending = .none
+        rt.stopRequested = false
+        EventReducer.pushError(&rt, "连接中断，请重试")
+        state.runtimes[sid] = rt
     }
 
     /// Lazily creates the persistent kiwi process for a session.
@@ -1112,6 +1170,8 @@ public final class AppStore: ObservableObject {
                     // the bottom again and ask the transcript to scroll once.
                     rt.autoScroll = true
                     rt.scrollTick &+= 1
+                } else if !ok {
+                    EventReducer.pushError(&rt, "加载历史消息失败：\(Wire.string(obj["error"]))")
                 }
                 state.runtimes[sid] = rt
                 return

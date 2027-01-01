@@ -5,11 +5,22 @@ struct TranscriptView: View {
     @ObservedObject var store: AppStore
     var bottomInset: CGFloat = 0
     @EnvironmentObject private var themes: ThemeController
+    @State private var bottomTick: Int = 0
 
     @ViewBuilder private var rows: some View {
         let lines = store.state.lines
         if lines.isEmpty {
-            Color.clear.frame(maxWidth: .infinity, minHeight: 1)
+            if store.state.pending == .load {
+                VStack(spacing: 10) {
+                    LoadingIndicator()
+                    Text("正在加载历史消息…")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.muted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 160, alignment: .center)
+            } else {
+                Color.clear.frame(maxWidth: .infinity, minHeight: 1)
+            }
         } else {
             let lastAssistant = lines.lastIndex(where: { $0.kind == .assistant })
             // Integer ids diff far cheaper than UUIDs for a 1000+ row transcript.
@@ -71,7 +82,9 @@ struct TranscriptView: View {
                         // never attaches.
                         ScrollFollowObserver(
                             onAwayFromBottom: { if store.state.autoScroll { store.state.autoScroll = false } },
-                            onAtBottom: { if !store.state.autoScroll { store.state.autoScroll = true } }
+                            onAtBottom: { if !store.state.autoScroll { store.state.autoScroll = true } },
+                            bottomTick: bottomTick,
+                            autoScroll: store.state.autoScroll
                         )
                         .frame(width: 1, height: 1)
                     }
@@ -84,26 +97,28 @@ struct TranscriptView: View {
                     if store.state.autoScroll, store.state.running { followBottom(proxy) }
                 }
                 .onChange(of: store.state.lines.count) { _, _ in
-                    if store.state.autoScroll { pinToBottom(proxy, settle: true) }
+                    if store.state.autoScroll { bottomTick &+= 1; pinToBottom(proxy, settle: true) }
                 }
                 .onChange(of: store.state.bootstrapped) { _, _ in
-                    if store.state.bootstrapped { pinToBottom(proxy, settle: true) }
+                    if store.state.bootstrapped { bottomTick &+= 1; pinToBottom(proxy, settle: true) }
                 }
                 .onChange(of: store.state.scrollTick) { _, _ in
-                    pinToBottom(proxy)
+                    bottomTick &+= 1; pinToBottom(proxy)
                 }
                 // When the composer height is measured/updated, the bottom
                 // padding changes: keep the view pinned to the bottom so the
                 // last message stays above the floating composer.
                 .onChange(of: bottomInset) { _, _ in
-                    if store.state.autoScroll { followBottom(proxy) }
+                    if store.state.autoScroll { bottomTick &+= 1; followBottom(proxy) }
                 }
                 .onChange(of: store.state.current) { _, _ in
                     store.state.autoScroll = true
+                    bottomTick &+= 1
                     pinToBottom(proxy, settle: true)
                 }
                 .onAppear {
                     store.state.autoScroll = true
+                    bottomTick &+= 1
                     pinToBottom(proxy, settle: true)
                 }
             }
