@@ -778,7 +778,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.29"
+    static let version = "0.0.30"
 }
 
 /// Formats the frozen running status line above the input box (12px, left-aligned):

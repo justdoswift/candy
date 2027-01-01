@@ -25,6 +25,9 @@ struct CandyApp: App {
         WindowGroup {
             RootView(store: store, themes: themes)
                 .frame(minWidth: 760, minHeight: 520)
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    store.checkForUpdatesIfStale()
+                }
                 .task {
                     await store.bootstrap()
                     store.startUpdatePolling()

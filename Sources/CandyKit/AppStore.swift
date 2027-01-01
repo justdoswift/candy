@@ -29,6 +29,10 @@ public final class AppStore: ObservableObject {
         case newForSend
     }
     private var controlPending: ControlPending = .none
+    /// Id of the in-flight control request. Responses are matched by id so a
+    /// late session.list response cannot be mistaken for session.new (which
+    /// surfaced as "无法创建会话：" when send() raced a list refresh).
+    private var controlPendingID: Int?
     @Published public var updateStatus: UpdateStatus = .idle
     /// Called when a run finishes with the session id, its title and the last
     /// assistant reply (used for the completion notification).
@@ -36,6 +40,7 @@ public final class AppStore: ObservableObject {
     /// Called with the number of unread sessions whenever it changes (dock badge).
     public var onUnreadChanged: ((Int) -> Void)?
     private var updatePollTask: Task<Void, Never>?
+    private var lastUpdateCheckAt: Date?
 
     public init(client: KiwiClient, env: [String: String] = ProcessInfo.processInfo.environment, appVersion: String = "0.0.4") {
         self.client = client
@@ -121,7 +126,7 @@ public final class AppStore: ObservableObject {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             while !Task.isCancelled {
                 await self?.checkForUpdates(manual: false)
-                try? await Task.sleep(nanoseconds: 1800_000_000_000)
+                try? await Task.sleep(nanoseconds: 300_000_000_000)
             }
         }
     }
@@ -134,6 +139,7 @@ public final class AppStore: ObservableObject {
         case .ready: return
         default: break
         }
+        lastUpdateCheckAt = Date()
         updateStatus = .checking
         do {
             guard let info = try await UpdateChecker.check(currentVersion: appVersion) else {
@@ -151,6 +157,14 @@ public final class AppStore: ObservableObject {
                 updateStatus = .idle
             }
         }
+    }
+
+    /// Re-checks when the app returns to the foreground, throttled so quick
+    /// app switches do not hammer the feed. Without this, a release published
+    /// right after launch waited up to 30 minutes for the next poll.
+    public func checkForUpdatesIfStale(minInterval: TimeInterval = 60) {
+        if let last = lastUpdateCheckAt, Date().timeIntervalSince(last) < minInterval { return }
+        Task { await checkForUpdates(manual: false) }
     }
 
     /// Replaces the running bundle with the downloaded app and relaunches.
@@ -558,8 +572,10 @@ public final class AppStore: ObservableObject {
             pendingNewModel = state.model
             pendingNewThinking = state.thinkingLevel
             creatingProject = defaultProject()
+            let nid = client.nextID()
             controlPending = .newForSend
-            let req = Wire.requestNew(id: client.nextID())
+            controlPendingID = nid
+            let req = Wire.requestNew(id: nid)
             let box = self
             Task.detached { await box.run(req) }
         } else {
@@ -615,15 +631,19 @@ public final class AppStore: ObservableObject {
     public func newSession() {
         state.pending = .new
         creatingProject = defaultProject()
+        let nid = client.nextID()
         controlPending = .new
-        let req = Wire.requestNew(id: client.nextID())
+        controlPendingID = nid
+        let req = Wire.requestNew(id: nid)
         let box = self
         Task.detached { await box.run(req) }
     }
 
     public func refreshList() {
+        let lid = client.nextID()
         controlPending = .list
-        let req = Wire.requestList(id: client.nextID())
+        controlPendingID = lid
+        let req = Wire.requestList(id: lid)
         let box = self
         Task.detached { await box.run(req) }
     }
@@ -946,8 +966,18 @@ public final class AppStore: ObservableObject {
         guard let obj = Wire.parse(raw) else { return }
         guard Wire.string(obj["type"]) == "response" else { return }
         let ok = Wire.bool(obj["ok"], fallback: false)
+        let rid = Wire.int(obj["id"])
+        if let expected = controlPendingID, rid != expected {
+            // Stale response for a different control request. A session.list
+            // result is still safe to apply; anything else is dropped.
+            if controlPending != .list, let arr = obj["result"] as? [Any], arr.isEmpty || arr[0] is [String: Any] {
+                if ok { state.sessions = mergeLocalSessions(rows: Wire.sessions(fromResponse: obj)) }
+            }
+            return
+        }
         let p = controlPending
         controlPending = .none
+        controlPendingID = nil
         switch p {
         case .list:
             if ok { state.sessions = mergeLocalSessions(rows: Wire.sessions(fromResponse: obj)) }
@@ -962,8 +992,10 @@ public final class AppStore: ObservableObject {
                     _ = sessionClient(sid)
                 }
             }
+            let lid = client.nextID()
             controlPending = .list
-            let req = Wire.requestList(id: client.nextID())
+            controlPendingID = lid
+            let req = Wire.requestList(id: lid)
             let box = self
             Task.detached { await box.run(req) }
         case .newForSend:
@@ -1082,8 +1114,10 @@ public final class AppStore: ObservableObject {
                     }
                 }
             }
+            let lid = client.nextID()
             controlPending = .list
-            let req = Wire.requestList(id: client.nextID())
+            controlPendingID = lid
+            let req = Wire.requestList(id: lid)
             let box = self
             Task.detached { await box.run(req) }
             return
