@@ -635,43 +635,28 @@ struct ComposerView: View {
     }
 
     private var sendButton: some View {
-        HStack(spacing: 6) {
-            if store.state.running && store.state.canSend {
-                Button { store.steer() } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.accentInk)
-                        .frame(width: 28, height: 28)
-                        .modifier(GlassSendCircle(active: true, running: false))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .fastTooltip("插队发送（Enter）")
-            }
-            Button {
-                if store.state.running { store.stop() } else { store.send() }
-            } label: {
-                ZStack {
-                    if store.state.running {
-                        Image(systemName: "square.fill")
-                            .font(.system(size: 9))
-                            .foregroundStyle(Theme.ink)
-                    } else {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(store.state.canSend ? Theme.accentInk : Theme.muted)
-                    }
-                }
+        let running = store.state.running
+        let canSend = store.state.canSend
+        let steering = running && canSend
+        let stopping = running && !canSend
+        return Button {
+            if steering { store.steer() }
+            else if running { store.stop() }
+            else { store.send() }
+        } label: {
+            Image(systemName: stopping ? "square.fill" : "arrow.up")
+                .font(.system(size: stopping ? 9 : 12.5, weight: stopping ? .regular : .semibold))
+                .foregroundStyle(stopping ? Theme.ink : (canSend ? Theme.accentInk : Theme.muted))
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 28, height: 28)
-                .modifier(GlassSendCircle(active: store.state.canSend, running: store.state.running))
+                .modifier(GlassSendCircle(active: canSend, running: stopping))
                 .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!store.state.running && !store.state.canSend)
-            .fastTooltip(store.state.running ? "停止" : "发送")
         }
-        .animation(.easeOut(duration: 0.18), value: store.state.running)
-        .animation(.easeOut(duration: 0.18), value: store.state.canSend)
+        .buttonStyle(.plain)
+        .disabled(!running && !canSend)
+        .fastTooltip(running ? (canSend ? "插队发送（Enter）" : "停止") : "发送")
+        .animation(.easeOut(duration: 0.2), value: running)
+        .animation(.easeOut(duration: 0.2), value: canSend)
     }
 }
 
@@ -793,7 +778,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.27"
+    static let version = "0.0.28"
 }
 
 /// Formats the frozen running status line above the input box (12px, left-aligned):
