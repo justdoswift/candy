@@ -626,7 +626,7 @@ struct ComposerView: View {
     }
 
     private var speedBadge: some View {
-        Image(systemName: "speedometer")
+        Image(systemName: "bolt.fill")
             .font(.system(size: 15, weight: .regular))
             .foregroundStyle(store.state.speedRate10 > 0 ? Theme.accent : Theme.muted)
             .frame(width: 24, height: 24)
@@ -793,7 +793,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.23"
+    static let version = "0.0.24"
 }
 
 /// Formats the frozen running status line above the input box (12px, left-aligned):
