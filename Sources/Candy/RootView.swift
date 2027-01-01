@@ -28,10 +28,17 @@ struct RootView: View {
                 .padding(.top, 8)
 
             if store.state.resourceOpen {
+                // Click-away layer: any click outside the resource panel
+                // closes it (the panel itself sits above and swallows clicks).
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { store.toggleResources() }
                 VStack(spacing: 0) {
                     Spacer()
                     HStack(spacing: 0) {
                         ResourcePanel(store: store)
+                            .contentShape(Rectangle())
+                            .onTapGesture { }
                             .padding(.leading, 12)
                             .padding(.bottom, 46)
                         Spacer()
@@ -65,6 +72,8 @@ struct RootView: View {
         .onKeyPress(.escape) {
             if store.state.modelMenu {
                 store.state.modelMenu = false
+            } else if store.state.resourceOpen {
+                store.toggleResources()
             } else {
                 store.stop()
             }

@@ -73,6 +73,12 @@ public enum Wire {
 
     public static func messages(fromResponse object: [String: Any]) -> [Line] {
         guard let arr = object["result"] as? [[String: Any]] else { return [] }
+        return messages(fromArray: arr)
+    }
+
+    /// Builds transcript lines from raw session message objects (used both by
+    /// the full session.load result and by session.page pages).
+    public static func messages(fromArray arr: [[String: Any]]) -> [Line] {
         var out: [Line] = []
         for m in arr {
             let role = string(m["role"])
@@ -111,6 +117,11 @@ public enum Wire {
 
     public static func requestLoad(id: Int, session: String) -> String {
         encode(["id": id, "method": "session.load", "session": session])
+    }
+
+    /// One page of display history counted from the end of the session file.
+    public static func requestPage(id: Int, session: String, offset: Int, limit: Int) -> String {
+        encode(["id": id, "method": "session.page", "session": session, "offset": offset, "limit": limit])
     }
 
     public static func requestSteer(id: Int, session: String, prompt: String, images: [String] = []) -> String {

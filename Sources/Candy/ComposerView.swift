@@ -637,7 +637,7 @@ struct ComposerView: View {
 
     private var speedBadge: some View {
         let rate = store.state.speedRate10
-        return Image(systemName: "bolt.fill")
+        return Image(systemName: "flame.fill")
             .font(.system(size: 15, weight: .regular))
             .foregroundStyle(rate > 0 ? Theme.accent : Theme.muted)
             .frame(width: 24, height: 24)
@@ -657,7 +657,7 @@ struct ComposerView: View {
         } label: {
             Image(systemName: stopping ? "square.fill" : "arrow.up")
                 .font(.system(size: stopping ? 9 : 12.5, weight: stopping ? .regular : .semibold))
-                .foregroundStyle(stopping ? Theme.ink : (canSend ? Theme.accentInk : Theme.muted))
+                .foregroundStyle(stopping ? Theme.ink : (canSend ? Theme.ink : Theme.muted))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 28, height: 28)
                 .modifier(GlassSendCircle(active: canSend, running: stopping))
@@ -705,9 +705,9 @@ struct GlassSendCircle: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *), !SnapshotContext.isRendering {
-            if active && !running {
-                content.glassEffect(.regular.tint(Theme.accent).interactive(), in: Circle())
-            } else if running {
+            if active || running {
+                // Liquid Glass, untinted: the active send button is glass,
+                // not a solid accent-colored dot.
                 content.glassEffect(.regular.interactive(), in: Circle())
             } else {
                 content.background(Circle().fill(Theme.ink.opacity(0.05)))
@@ -716,7 +716,7 @@ struct GlassSendCircle: ViewModifier {
             content.background(
                 Circle().fill(
                     running ? Theme.ink.opacity(0.07)
-                    : (active ? Theme.accent : Theme.ink.opacity(0.05))
+                    : (active ? Theme.ink.opacity(0.10) : Theme.ink.opacity(0.05))
                 )
             )
         }
@@ -789,7 +789,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.37"
+    static let version = "0.0.39"
 }
 
 /// Formats the frozen running status line above the input box (12px, left-aligned):

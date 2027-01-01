@@ -18,6 +18,8 @@ public struct SessionRuntime: Sendable, Equatable {
     public var autoScroll: Bool = true
     /// Bumped to ask the transcript to scroll to the bottom now.
     public var scrollTick: Int = 0
+    /// Bumped when an older history page was prepended above the visible rows.
+    public var prependTick: Int = 0
     public var input: String = ""
     /// Images and files picked for the next prompt.
     public var attachments: [Attachment] = []
@@ -79,6 +81,10 @@ public struct AppState: Sendable {
     public var scrollTick: Int {
         get { runtimes[current]?.scrollTick ?? 0 }
         set { runtimes[current, default: SessionRuntime()].scrollTick = newValue }
+    }
+    public var prependTick: Int {
+        get { runtimes[current]?.prependTick ?? 0 }
+        set { runtimes[current, default: SessionRuntime()].prependTick = newValue }
     }
     public var input: String {
         get { runtimes[current]?.input ?? "" }

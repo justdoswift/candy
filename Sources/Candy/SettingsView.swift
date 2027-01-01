@@ -37,7 +37,6 @@ struct SettingsOverlay: View {
     @State private var hoverTab: SettingsTab?
     @State private var hoveredModel: String?
     @State private var hoveredArchive: String?
-    @State private var hoveredTheme: String?
 
     var body: some View {
         ZStack {
@@ -283,82 +282,22 @@ struct SettingsOverlay: View {
                 Spacer()
             }
             let columns = 3
-            let rows = stride(from: 0, to: list.count, by: columns).map { Array(list[$0..<min($0 + columns, list.count)]) }
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+            let rowCount = (list.count + columns - 1) / columns
+            // Lazy rows: only the cards actually on screen are built (41 cards
+            // with a dozen swatches each made opening/scrolling the page janky).
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(0..<rowCount, id: \.self) { r in
                     HStack(alignment: .top, spacing: 10) {
-                        ForEach(row) { t in
-                            themeCard(t)
-                        }
-                        if row.count < columns {
-                            ForEach(0..<(columns - row.count), id: \.self) { _ in
+                        ForEach(0..<columns, id: \.self) { c in
+                            let i = r * columns + c
+                            if i < list.count {
+                                ThemeCardView(theme: list[i], selected: list[i].id == themes.current.id, onSelect: { themes.select(list[i].id) })
+                            } else {
                                 Color.clear.frame(maxWidth: .infinity, minHeight: 1)
                             }
                         }
                     }
                 }
-            }
-        }
-    }
-
-    private func themeCard(_ t: RexTheme) -> some View {
-        let selected = t.id == themes.current.id
-        let hovered = hoveredTheme == t.id
-        let c = t.chrome
-        return Button {
-            withAnimation(.easeOut(duration: 0.18)) { themes.select(t.id) }
-        } label: {
-            VStack(spacing: 5) {
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(Color(hexString: c.background))
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(alignment: .center, spacing: 6) {
-                            Text("Aa")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Color(hexString: c.text))
-                            Spacer()
-                            Text("~/")
-                                .font(.system(size: 8, weight: .medium, design: .monospaced))
-                                .foregroundStyle(Color(hexString: c.accent))
-                                .frame(width: 18, height: 18)
-                                .background(RoundedRectangle(cornerRadius: 4).fill(Color(hexString: c.sidebar)))
-                            RoundedRectangle(cornerRadius: 2.5)
-                                .fill(Color(hexString: c.accent))
-                                .frame(width: 4, height: 18)
-                        }
-                        Spacer()
-                        HStack(spacing: 3) {
-                            ForEach(0..<16, id: \.self) { i in
-                                Circle()
-                                    .fill(Color(hexString: t.terminal.palette.indices.contains(i) ? t.terminal.palette[i] : c.text))
-                                    .frame(width: 4, height: 4)
-                            }
-                        }
-                    }
-                    .padding(8)
-                }
-                .frame(height: 78)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9)
-                        .stroke(selected ? Color(hex: 0x2F6FEB) : Color(hexString: c.border), lineWidth: selected ? 2 : 1)
-                )
-                .shadow(color: hovered ? Color.black.opacity(0.10) : .clear, radius: 6, x: 0, y: 2)
-                .scaleEffect(hovered && !selected ? 1.02 : 1.0)
-                Text(t.name)
-                    .font(.system(size: 11, weight: selected ? .medium : .regular))
-                    .foregroundStyle(selected ? Theme.ink : Theme.ink2)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
-        .onHover { inside in
-            withAnimation(.easeOut(duration: 0.12)) {
-                if inside { hoveredTheme = t.id }
-                else if hoveredTheme == t.id { hoveredTheme = nil }
             }
         }
     }
@@ -526,5 +465,86 @@ struct SettingsOverlay: View {
                 .foregroundStyle(Theme.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+
+/// One theme preview card. Hover state is local to the card so moving the
+/// pointer over the grid re-renders only that card, and the lift shadow is
+/// only created while hovered (41 cards each carrying a shadow layer made the
+/// theme page open and scroll slowly).
+private struct ThemeCardView: View {
+    let theme: RexTheme
+    let selected: Bool
+    let onSelect: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        let c = theme.chrome
+        return Button {
+            withAnimation(.easeOut(duration: 0.18)) { onSelect() }
+        } label: {
+            VStack(spacing: 5) {
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(Color(hexString: c.background))
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(alignment: .center, spacing: 6) {
+                            Text("Aa")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Color(hexString: c.text))
+                            Spacer()
+                            Text("~/")
+                                .font(.system(size: 8, weight: .medium, design: .monospaced))
+                                .foregroundStyle(Color(hexString: c.accent))
+                                .frame(width: 18, height: 18)
+                                .background(RoundedRectangle(cornerRadius: 4).fill(Color(hexString: c.sidebar)))
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(Color(hexString: c.accent))
+                                .frame(width: 4, height: 18)
+                        }
+                        Spacer()
+                        HStack(spacing: 3) {
+                            ForEach(0..<16, id: \.self) { i in
+                                Circle()
+                                    .fill(Color(hexString: theme.terminal.palette.indices.contains(i) ? theme.terminal.palette[i] : c.text))
+                                    .frame(width: 4, height: 4)
+                            }
+                        }
+                    }
+                    .padding(8)
+                }
+                .frame(height: 78)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9)
+                        .stroke(selected ? Color(hex: 0x2F6FEB) : Color(hexString: c.border), lineWidth: selected ? 2 : 1)
+                )
+                .modifier(ThemeCardLift(active: hovered && !selected))
+                Text(theme.name)
+                    .font(.system(size: 11, weight: selected ? .medium : .regular))
+                    .foregroundStyle(selected ? Theme.ink : Theme.ink2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.12)) { hovered = inside }
+        }
+    }
+}
+
+private struct ThemeCardLift: ViewModifier {
+    let active: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if active {
+            content
+                .shadow(color: Color.black.opacity(0.10), radius: 6, x: 0, y: 2)
+                .scaleEffect(1.02)
+        } else {
+            content
+        }
     }
 }

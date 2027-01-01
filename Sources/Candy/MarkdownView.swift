@@ -108,35 +108,20 @@ enum MarkdownRenderer {
             let isItalic = intent?.contains(.emphasized) ?? false
             let link = run.link
             let effWeight: Font.Weight = isBold ? .semibold : weight
-            // Split by script so Latin keeps JetBrains Mono and Chinese gets Tsanger.
-            var current = ""
-            var currentCJK: Bool? = nil
-            func flush() {
-                guard !current.isEmpty else { return }
-                var piece = AttributedString(current)
-                if isCode {
-                    piece.font = .system(size: max(11, size - 1.5), design: .monospaced)
-                    piece.foregroundColor = CodeSyntax.inlineColor(current)
-                } else if currentCJK == true {
-                    piece.font = ReadingFont.chinese(size: size, weight: effWeight, italic: isItalic)
-                    piece.foregroundColor = link != nil ? accent : color
-                } else {
-                    piece.font = ReadingFont.latin(size: size, weight: effWeight, italic: isItalic)
-                    piece.foregroundColor = link != nil ? accent : color
-                }
-                if let link { piece.link = link }
-                out.append(piece)
-                current = ""
+            // One attribute run per parsed run. The Latin and Chinese reading
+            // fonts are both the system font, so splitting every CJK/Latin
+            // boundary into separate runs only multiplied attribute runs and
+            // made Text measurement (the scroll hot spot) far slower.
+            var piece = AttributedString(text)
+            if isCode {
+                piece.font = .system(size: max(11, size - 1.5), design: .monospaced)
+                piece.foregroundColor = CodeSyntax.inlineColor(text)
+            } else {
+                piece.font = ReadingFont.latin(size: size, weight: effWeight, italic: isItalic)
+                piece.foregroundColor = link != nil ? accent : color
             }
-            for ch in text {
-                let cjk = ch.unicodeScalars.contains(where: isCJK)
-                if let cur = currentCJK, cur != cjk {
-                    flush()
-                }
-                currentCJK = cjk
-                current.append(ch)
-            }
-            flush()
+            if let link { piece.link = link }
+            out.append(piece)
         }
         return out
     }

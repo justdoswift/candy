@@ -5,3 +5,4 @@ build/
 *.log
 RELEASE_NOTES.md
 /target
+.oil-ui/

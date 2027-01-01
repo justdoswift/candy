@@ -40,27 +40,69 @@ struct ScrollFollowObserver: NSViewRepresentable {
         var lastBottomTick: Int = 0
         var autoScroll: Bool = true
         private weak var scrollView: NSScrollView?
-        private var token: NSObjectProtocol?
+        nonisolated(unsafe) private var token: NSObjectProtocol?
+        nonisolated(unsafe) private var gestureMonitor: Any?
         private var lastOriginY: CGFloat?
+        /// Timestamp of the last real user scroll gesture (wheel/drag). While
+        /// this is recent the user "owns" the scroll position: programmatic
+        /// follow-scrolls must not run or they fight the hand (the trackpad
+        /// momentum keeps delivering wheel events after the fingers lift).
+        private var lastUserGestureAt: CFTimeInterval = 0
+        private var lastProgrammaticScrollAt: CFTimeInterval = 0
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             DispatchQueue.main.async { [weak self] in self?.attach() }
+            installGestureMonitor()
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+        deinit {
+            if let m = gestureMonitor { NSEvent.removeMonitor(m) }
+            if let t = token { NotificationCenter.default.removeObserver(t) }
+        }
+
+        /// Local monitor for scroll wheel and drag: unlike NSApp.currentEvent
+        /// inside a bounds notification, this reliably fires for every real
+        /// user gesture, including trackpad momentum scrolling.
+        private func installGestureMonitor() {
+            guard gestureMonitor == nil else { return }
+            gestureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDragged]) { [weak self] ev in
+                guard let self, let win = self.window, ev.window === win else { return ev }
+                self.noteUserGesture()
+                return ev
+            }
+        }
+
+        private func noteUserGesture() {
+            lastUserGestureAt = CACurrentMediaTime()
+        }
+
+        private var userIsScrolling: Bool {
+            CACurrentMediaTime() - lastUserGestureAt < 0.35
+        }
+
         func scrollToBottomSoon() {
-            DispatchQueue.main.async { [weak self] in self?.scrollToBottomNow() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in self?.scrollToBottomNow() }
+            // LazyVStack reports estimated heights first and settles a few
+            // frames later; re-pin over that window so a switch/load never
+            // lands mid-history. Each attempt re-checks autoScroll and the
+            // user-gesture guard.
+            for delay in [0.0, 0.05, 0.15, 0.3] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.scrollToBottomNow() }
+            }
         }
 
         private func scrollToBottomNow() {
             guard autoScroll else { return }
+            // Never yank the content while the user is actively scrolling or
+            // the momentum is still coasting.
+            guard !userIsScrolling else { return }
             attach()
             guard let sv = scrollView, let doc = sv.documentView else { return }
             let clip = sv.contentView
             let maxY = max(0, doc.frame.height - clip.bounds.height)
+            lastProgrammaticScrollAt = CACurrentMediaTime()
             clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: maxY))
             sv.reflectScrolledClipView(clip)
         }
@@ -75,9 +117,6 @@ struct ScrollFollowObserver: NSViewRepresentable {
             guard let sv = scrollView else { return }
             if let old = token { NotificationCenter.default.removeObserver(old) }
             sv.contentView.postsBoundsChangedNotifications = true
-            // Seed the origin so the very first user scroll-up is recognized
-            // as an upward move (without this, lastOriginY is nil and the
-            // first scroll away from the bottom is ignored).
             lastOriginY = sv.contentView.bounds.origin.y
             token = NotificationCenter.default.addObserver(
                 forName: NSView.boundsDidChangeNotification,
@@ -97,30 +136,28 @@ struct ScrollFollowObserver: NSViewRepresentable {
             let y = visible.origin.y
             defer { lastOriginY = y }
             if distance <= 12 {
-                onAtBottom?()
+                // Only a real user gesture re-arms auto-follow; a programmatic
+                // scroll landing at the bottom must not override an explicit
+                // scroll-up by the user.
+                if userIsScrolling { onAtBottom?() }
                 return
             }
             // Scrolling up moves the visible origin toward the top (y decreases).
-            // Only a real user gesture counts: programmatic scrolls and layout
-            // adjustments also change y and must not disable auto-follow.
-            let ev = NSApp.currentEvent
-            let userDriven: Bool = {
-                guard let ev else { return false }
-                switch ev.type {
-                case .scrollWheel, .leftMouseDragged, .leftMouseDown, .leftMouseUp, .keyDown: return true
-                default: return false
-                }
-            }()
-            if userDriven, let last = lastOriginY, y < last - 0.5 {
+            // A recent wheel/drag gesture (or a drag in progress) means the user
+            // moved it; programmatic scrolls and layout shifts never count.
+            let dragging = NSApp.currentEvent?.type == .leftMouseDragged
+            let movedByUser = userIsScrolling || dragging
+            let notProgrammatic = CACurrentMediaTime() - lastProgrammaticScrollAt > 0.05
+            if movedByUser, notProgrammatic, let last = lastOriginY, y < last - 0.5 {
                 onAwayFromBottom?()
             }
         }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             super.viewWillMove(toWindow: newWindow)
-            if newWindow == nil, let token {
-                NotificationCenter.default.removeObserver(token)
-                self.token = nil
+            if newWindow == nil {
+                if let m = gestureMonitor { NSEvent.removeMonitor(m); gestureMonitor = nil }
+                if let token { NotificationCenter.default.removeObserver(token); self.token = nil }
                 scrollView = nil
                 lastOriginY = nil
             }

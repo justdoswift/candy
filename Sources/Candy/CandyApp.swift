@@ -13,6 +13,10 @@ struct CandyApp: App {
             SnapshotRunner.run(to: args[i + 1])
             exit(0)
         }
+        if args.contains("--perf") {
+            PerfRunner.run()
+            exit(0)
+        }
         let env = ProcessInfo.processInfo.environment
         let exe = args.first ?? ""
         let binary = KiwiLocator.resolve(env: env, executable: exe)
@@ -27,14 +31,18 @@ struct CandyApp: App {
                 .frame(minWidth: 760, minHeight: 520)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     store.checkForUpdatesIfStale()
+                    store.clearUnreadForCurrent()
+                    DockBadge.set(store.state.unread.count)
                 }
                 .task {
+                    // Hook the dock badge before the slow bootstrap so an
+                    // unread mark arriving right after launch is never lost.
+                    store.onUnreadChanged = { count in DockBadge.set(count) }
+                    DockBadge.install()
+                    DockBadge.set(store.state.unread.count)
                     await store.bootstrap()
                     store.startUpdatePolling()
                     Notifier.shared.setup()
-                    DockBadge.install()
-                    store.onUnreadChanged = { count in DockBadge.set(count) }
-                    DockBadge.set(store.state.unread.count)
                     store.onRunFinished = { sid, title, reply in
                         // Notify when the app is in the background, or when a
                         // background session finished while you look elsewhere.

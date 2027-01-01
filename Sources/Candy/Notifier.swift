@@ -68,12 +68,18 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 final class DockBadge {
     static var count = 0
 
+    /// Kept for call-site compatibility; the activation-time clear lives in
+    /// CandyApp's didBecomeActive handler where the AppStore is in scope.
     static func install() {}
 
     static func set(_ n: Int) {
+        // @MainActor: always called from the main actor.
         count = max(0, n)
+        // showsApplicationBadge defaults to NO for the application dock tile;
+        // set it first, then the label, then force a redraw.
         NSApp.dockTile.showsApplicationBadge = count > 0
         NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+        NSApp.dockTile.display()
     }
 
     static func increment() { set(count + 1) }

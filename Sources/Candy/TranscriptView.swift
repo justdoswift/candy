@@ -23,9 +23,10 @@ struct TranscriptView: View {
             }
         } else {
             let lastAssistant = lines.lastIndex(where: { $0.kind == .assistant })
-            // Integer ids diff far cheaper than UUIDs for a 1000+ row transcript.
-            ForEach(0..<lines.count, id: \.self) { idx in
-                let ln = lines[idx]
+            // Stable per-message identity: index ids let a reloaded/switched
+            // session reuse the previous rows' views and cached heights, which
+            // rendered new text over old positions.
+            ForEach(Array(lines.enumerated()), id: \.element.id) { idx, ln in
                 LineRowView(line: ln, prevKind: idx > 0 ? lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
                     .equatable()
             }
@@ -57,9 +58,9 @@ struct TranscriptView: View {
                 content
             }
         } else {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // (content follows)
                         // Lazy so a long history only materializes the visible
                         // lines: a plain VStack created hundreds of selectable text
                         // views (hundreds of MB of CoreAnimation backing stores).
@@ -87,85 +88,63 @@ struct TranscriptView: View {
                             autoScroll: store.state.autoScroll
                         )
                         .frame(width: 1, height: 1)
-                    }
                 }
-                .defaultScrollAnchor(.bottom)
-                .opacity(store.state.bootstrapped ? 1 : 0)
-                // Follow the streaming message as its text grows, without a
-                // whole-content GeometryReader preference firing every layout.
-                .onChange(of: store.state.lines.last?.text.count ?? 0) { _, _ in
-                    if store.state.autoScroll, store.state.running { followBottom(proxy) }
-                }
-                .onChange(of: store.state.lines.count) { _, _ in
-                    if store.state.autoScroll { bottomTick &+= 1; pinToBottom(proxy, settle: true) }
-                }
-                .onChange(of: store.state.bootstrapped) { _, _ in
-                    if store.state.bootstrapped { bottomTick &+= 1; pinToBottom(proxy, settle: true) }
-                }
-                .onChange(of: store.state.scrollTick) { _, _ in
-                    bottomTick &+= 1; pinToBottom(proxy)
-                }
-                // When the composer height is measured/updated, the bottom
-                // padding changes: keep the view pinned to the bottom so the
-                // last message stays above the floating composer.
-                .onChange(of: bottomInset) { _, _ in
-                    if store.state.autoScroll { bottomTick &+= 1; followBottom(proxy) }
-                }
-                .onChange(of: store.state.current) { _, _ in
-                    store.state.autoScroll = true
-                    bottomTick &+= 1
-                    pinToBottom(proxy, settle: true)
-                }
-                .onAppear {
-                    store.state.autoScroll = true
-                    bottomTick &+= 1
-                    pinToBottom(proxy, settle: true)
-                }
+            }
+            // A fresh scroll view per session: switching never reuses the
+            // previous session's row views or scroll geometry.
+            .id(store.state.current)
+            .opacity(store.state.bootstrapped ? 1 : 0)
+            // One scroll path only (the AppKit-backed observer below): it
+            // checks autoScroll and skips while a user gesture is in flight,
+            // so it never fights the trackpad.
+            .onChange(of: store.state.lines.last?.text.count ?? 0) { _, _ in
+                if store.state.autoScroll, store.state.running { bottomTick &+= 1 }
+            }
+            .onChange(of: store.state.lines.count) { _, _ in
+                if store.state.autoScroll { bottomTick &+= 1 }
+            }
+            .onChange(of: store.state.bootstrapped) { _, _ in
+                if store.state.bootstrapped { bottomTick &+= 1 }
+            }
+            .onChange(of: store.state.scrollTick) { _, _ in
+                bottomTick &+= 1
+            }
+            // When the composer height is measured/updated, the bottom
+            // padding changes: keep the view pinned to the bottom so the
+            // last message stays above the floating composer.
+            .onChange(of: bottomInset) { _, _ in
+                if store.state.autoScroll { bottomTick &+= 1 }
+            }
+            .onChange(of: store.state.current) { _, _ in
+                store.state.autoScroll = true
+                bottomTick &+= 1
+            }
+            .onAppear {
+                store.state.autoScroll = true
+                bottomTick &+= 1
             }
         }
     }
 
     static let bottomAnchorID = "transcript-bottom"
+}
 
-    private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool) {
-        guard !store.state.lines.isEmpty else { return }
-        if animated {
-            withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
-        } else {
-            var tx = Transaction()
-            tx.disablesAnimations = true
-            withTransaction(tx) { proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
-        }
-    }
-
-    /// Scrolls after the LazyVStack has actually laid out the new rows (an
-    /// immediate scrollTo right after a history load targets an unrealized
-    /// anchor and silently does nothing), with one follow-up after layout
-    /// settles for very long histories.
-    /// One deferred follow scroll per height change, cancelled by the
-    /// autoScroll guard if the user scrolled up before it ran.
-    private func followBottom(_ proxy: ScrollViewProxy) {
-        let box = store
-        DispatchQueue.main.async {
-            guard box.state.autoScroll else { return }
-            scrollToBottom(proxy, animated: false)
-        }
-    }
-
-    private func pinToBottom(_ proxy: ScrollViewProxy, settle: Bool = false) {
-        let box = store
-        DispatchQueue.main.async {
-            // The user may have scrolled up while this was queued; never yank
-            // them back to the bottom in that case.
-            guard box.state.autoScroll else { return }
-            scrollToBottom(proxy, animated: false)
-            if settle {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    guard box.state.autoScroll else { return }
-                    scrollToBottom(proxy, animated: false)
-                }
+/// Liquid Glass bar marking a user message (neutral fallback when glass is
+/// unavailable or rendering offscreen snapshots).
+private struct UserMessageMarker: View {
+    var body: some View {
+        Group {
+            if #available(macOS 26.0, *), !SnapshotContext.isRendering {
+                Color.clear
+                    .frame(width: 3)
+                    .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 1.5))
+            } else {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Theme.ink.opacity(0.22))
+                    .frame(width: 3)
             }
         }
+        .frame(width: 3)
     }
 }
 
@@ -246,9 +225,7 @@ struct LineRowView: View, Equatable {
             EmptyView()
         } else if line.kind == .user {
             HStack(alignment: .top, spacing: 8) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(Theme.accent)
-                    .frame(width: 3)
+                UserMessageMarker()
                 Text(line.text)
                     .font(.system(size: Theme.readingSize))
                     .foregroundStyle(Theme.ink)

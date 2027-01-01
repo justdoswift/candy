@@ -11,11 +11,28 @@ extension Color {
     }
 
     init(hexString: String, fallback: UInt32 = 0x000000) {
-        if let v = RexThemeCatalog.parseHex(hexString) {
+        if let v = Color.parsedHex(hexString) {
             self.init(hex: v)
         } else {
             self.init(hex: fallback)
         }
+    }
+
+    /// Theme cards resolve dozens of hex strings per body evaluation; parsing
+    /// them once keeps scrolling the theme grid cheap.
+    nonisolated(unsafe) private static var hexCache: [String: UInt32?] = [:]
+    private static let hexLock = NSLock()
+
+    private static func parsedHex(_ s: String) -> UInt32? {
+        hexLock.lock()
+        if let hit = hexCache[s] { hexLock.unlock(); return hit }
+        hexLock.unlock()
+        let v = RexThemeCatalog.parseHex(s)
+        hexLock.lock()
+        if hexCache.count > 4096 { hexCache.removeAll(keepingCapacity: true) }
+        hexCache[s] = v
+        hexLock.unlock()
+        return v
     }
 }
 
