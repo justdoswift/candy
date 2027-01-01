@@ -19,9 +19,11 @@ struct TranscriptView: View {
                 }
             }
             if store.state.running {
+                // Text column starts at 24pt (18pt marker + 6pt spacing); the
+                // indicator's 16pt frame insets the 14pt circle by 1pt.
                 LoadingIndicator()
                     .padding(.top, 8)
-                    .padding(.leading, 2)
+                    .padding(.leading, 23)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

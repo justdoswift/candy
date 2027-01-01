@@ -81,6 +81,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Candy 需要在项目文件夹中读写代码、运行 kiwi 命令。</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Candy 需要在桌面文件夹中读写项目与截图。</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Candy 需要在下载文件夹中读取你下载的文件。</string>
 </dict>
 </plist>
 PLIST
@@ -88,6 +91,14 @@ PLIST
 chmod +x "$APP/Contents/MacOS/Candy"
 
 SIGN_ID="${CANDY_SIGN_IDENTITY:-}"
+if [ -z "$SIGN_ID" ] && [ "${CANDY_SKIP_SIGN:-0}" != "1" ]; then
+  # Prefer a stable Developer ID identity when present so macOS TCC grants
+  # (Documents/Desktop folder access) persist across rebuilds; ad-hoc signing
+  # changes the cdhash every build and makes TCC re-prompt each time.
+  if security find-identity -v -p codesigning 2>/dev/null | grep -q "Developer ID Application: Peng Ge (6SUWJ2JVNM)"; then
+    SIGN_ID="Developer ID Application: Peng Ge (6SUWJ2JVNM)"
+  fi
+fi
 if [ "${CANDY_SKIP_SIGN:-0}" != "1" ]; then
   if [ -n "$SIGN_ID" ]; then
     echo "==> signing with $SIGN_ID"

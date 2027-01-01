@@ -337,11 +337,19 @@ public final class KiwiClient: @unchecked Sendable {
         readerBuffer = Data()
         lock.unlock()
         guard let p else { return }
+        let pid = p.processIdentifier
         if p.isRunning { p.terminate() }
         let deadline = Date().addingTimeInterval(1.5)
         while p.isRunning && Date() < deadline { usleep(50_000) }
-        if p.isRunning { kill(p.processIdentifier, SIGKILL) }
-        p.waitUntilExit()
+        if p.isRunning {
+            kill(pid, SIGKILL)
+            let hard = Date().addingTimeInterval(1.0)
+            while p.isRunning && Date() < hard { usleep(20_000) }
+        }
+        // Do not call waitUntilExit() here: it runs a nested run loop and can
+        // block forever if the termination notification was already consumed
+        // (observed hanging the test runner). Foundation reaps exited
+        // processes on its own monitor queue.
     }
 
     private func runBlocking(request: String, workdir: String, timeout: TimeInterval, onLine: (@Sendable (String) -> Void)?) -> [String] {

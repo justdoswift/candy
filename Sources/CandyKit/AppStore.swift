@@ -10,6 +10,9 @@ public final class AppStore: ObservableObject {
     public let binaryLabel: String
     public let appVersion: String
     private var creatingProject: String = ""
+    /// Steer messages queued while a brand-new session is still being created
+    /// (state.current is empty until kiwi answers session.new).
+    private var pendingSteers: [(display: String, prompt: String, images: [String])] = []
     private var pendingNewModel: String = ""
     private var pendingNewThinking: String = ""
     private var compactingSessions: Set<String> = []
@@ -580,12 +583,17 @@ public final class AppStore: ObservableObject {
         let atts = state.attachments
         guard !raw.isEmpty || !atts.isEmpty else { return }
         let sid = state.current
-        guard !sid.isEmpty else { return }
         let payload = AttachmentBuilder.build(prompt: raw, attachments: atts)
         state.input = ""
         state.attachments = []
         state.lines.append(Line(kind: .user, marker: "❯", text: payload.display))
         state.newest = state.lines.count - 1
+        if sid.isEmpty {
+            // New session still being created: send the steer as soon as the
+            // session id arrives (see handleNewForSend).
+            pendingSteers.append((payload.display, payload.prompt, payload.images))
+            return
+        }
         let c = sessionClient(sid)
         let req = Wire.requestSteer(id: c.nextID(), session: sid, prompt: payload.prompt, images: payload.images)
         if !c.steer(req) {
@@ -646,6 +654,12 @@ public final class AppStore: ObservableObject {
             let box = self
             Task.detached { await box.runSession(req, session: id, client: c, kind: .load) }
         }
+    }
+
+    /// Terminates every per-session kiwi process (used by tests and quit).
+    public func shutdownAllSessionClients() {
+        for (_, c) in sessionClients { c.shutdown() }
+        sessionClients.removeAll()
     }
 
     public func stop() {
@@ -1001,8 +1015,17 @@ public final class AppStore: ObservableObject {
         let model = pendingNewModel.isEmpty ? state.model : pendingNewModel
         let c = sessionClient(sid)
         let req = Wire.requestSend(id: c.nextID(), session: sid, prompt: q, maxTurns: 0, model: model, images: imgs, reasoningEffort: pendingNewThinking)
+        // Flush steer messages that arrived while the session was being created.
+        let queuedSteers = pendingSteers
+        pendingSteers.removeAll()
         let box = self
-        Task.detached { await box.runSession(req, session: sid, client: c) }
+        Task.detached {
+            await box.runSession(req, session: sid, client: c)
+        }
+        for st in queuedSteers {
+            let sreq = Wire.requestSteer(id: c.nextID(), session: sid, prompt: st.prompt, images: st.images)
+            _ = c.steer(sreq)
+        }
     }
 
     /// Applies one streaming line to a session's runtime (and therefore to the

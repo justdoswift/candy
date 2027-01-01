@@ -14,8 +14,9 @@ public enum EventReducer {
         let ty = Wire.string(object["type"])
         switch ty {
         case "turn.start":
-            // Reset the per-turn thinking tally and tool state.
-            s.toolCounts = ToolCounts()
+            // Reset the per-turn thinking tally and running tool state; the
+            // accumulated tool tally belongs to the whole run (send() clears it).
+            s.toolCounts.running = 0
             s.toolName = ""
             s.thinkingTokens = 0
             s.thinkCJK = 0

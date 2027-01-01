@@ -771,7 +771,7 @@ struct InfoPopup: View {
 }
 
 enum CandyVersion {
-    static let version = "0.0.18"
+    static let version = "0.0.19"
 }
 
 /// Accepts files dragged onto the composer; skipped in offscreen snapshots
