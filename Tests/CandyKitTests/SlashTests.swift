@@ -140,7 +140,8 @@ final class SlashTests: XCTestCase {
         store.send()
         let compacted = await waitUntil { store.state.lines.contains { $0.text.contains("上下文已压缩") } }
         XCTAssertTrue(compacted, "\(store.state.lines.map(\.text))")
-        XCTAssertTrue(store.state.lines.contains { $0.text.contains("SUMMARY_TEXT") })
+        // The summary is model-facing context, not transcript content.
+        XCTAssertFalse(store.state.lines.contains { $0.text.contains("SUMMARY_TEXT") })
         store.state.input = "/name 我的会话"
         store.send()
         XCTAssertEqual(store.state.sessions.first?.title, "我的会话")
@@ -247,7 +248,7 @@ final class SlashTests: XCTestCase {
         store.send()
         let compacted = await waitUntil(3) { store.state.lines.contains { $0.text.contains("自动压缩：上下文已压缩") } }
         XCTAssertTrue(compacted, "lines=\(store.state.lines.map(\.text)) ctx=\(store.state.ctxTokens)")
-        XCTAssertTrue(store.state.lines.contains { $0.text.contains("SUMMARY_AUTO") })
+        XCTAssertFalse(store.state.lines.contains { $0.text.contains("SUMMARY_AUTO") })
         XCTAssertEqual(store.state.ctxTokens, 0)
         // Below threshold must NOT auto compact.
         let store2 = AppStore(client: KiwiClient(binary: stub.path, env: ProcessInfo.processInfo.environment), env: ["CANDY_HOME": dir.path])

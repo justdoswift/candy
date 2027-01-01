@@ -70,7 +70,17 @@ struct ScrollFollowObserver: NSViewRepresentable {
                 return
             }
             // Scrolling up moves the visible origin toward the top (y decreases).
-            if let last = lastOriginY, y < last - 0.5 {
+            // Only a real user gesture counts: programmatic scrolls and layout
+            // adjustments also change y and must not disable auto-follow.
+            let ev = NSApp.currentEvent
+            let userDriven: Bool = {
+                guard let ev else { return false }
+                switch ev.type {
+                case .scrollWheel, .leftMouseDragged, .leftMouseDown, .leftMouseUp, .keyDown: return true
+                default: return false
+                }
+            }()
+            if userDriven, let last = lastOriginY, y < last - 0.5 {
                 onAwayFromBottom?()
             }
         }

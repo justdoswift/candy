@@ -478,9 +478,11 @@ public final class AppStore: ObservableObject {
         let summary = Wire.string(res["summary"])
         let before = Wire.int(res["before"])
         var rt = state.runtimes[sid] ?? SessionRuntime()
-        rt.lines = []
-        rt.lines.append(Line(kind: .hint, marker: " ", text: "\(auto ? "自动压缩：" : "")上下文已压缩 · 原 \(before) 条消息 → 摘要 \(summary.count) 字符"))
-        rt.lines.append(Line(kind: .hint, marker: " ", text: "摘要：\(TextUtil.clipPreview(summary, max: 200))"))
+        // Compaction shrinks the model context, not the visible transcript:
+        // keep every earlier message and mark the compression point inline.
+        // The summary itself is model-facing context, not transcript content;
+        // show only a one-line marker that compaction happened here.
+        rt.lines.append(Line(kind: .hint, marker: " ", text: "\(auto ? "自动压缩：" : "")上下文已压缩 · 原 \(before) 条消息", dividerBefore: true))
         rt.ctxTokens = 0
         rt.newest = rt.lines.count - 1
         state.runtimes[sid] = rt

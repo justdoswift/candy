@@ -424,7 +424,11 @@ http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
         h.store.send()
         let done = await waitUntil(15) { h.store.state.lines.contains { $0.text.contains("自动压缩：上下文已压缩") } }
         XCTAssertTrue(done, "autocompact did not trigger; lines=\(h.store.state.lines.map { "\($0.kind):\($0.text)" })")
-        XCTAssertTrue(h.store.state.lines.contains { $0.text.contains("SUMMARY") })
+        // The model-facing summary must not be dumped into the transcript.
+        XCTAssertFalse(h.store.state.lines.contains { $0.text.contains("摘要：") })
+        // Compaction must not erase the visible transcript: earlier messages
+        // stay above the compression marker.
+        XCTAssertTrue(h.store.state.lines.contains { $0.kind == .user && $0.text.contains("你好") })
     }
 
     @MainActor

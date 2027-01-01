@@ -12,7 +12,9 @@ struct TranscriptView: View {
             Color.clear.frame(maxWidth: .infinity, minHeight: 1)
         } else {
             let lastAssistant = lines.lastIndex(where: { $0.kind == .assistant })
-            ForEach(Array(lines.enumerated()), id: \.element.id) { idx, ln in
+            // Integer ids diff far cheaper than UUIDs for a 1000+ row transcript.
+            ForEach(0..<lines.count, id: \.self) { idx in
+                let ln = lines[idx]
                 LineRowView(line: ln, prevKind: idx > 0 ? lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.themeID)
                     .equatable()
             }
@@ -62,9 +64,6 @@ struct TranscriptView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 28)
-                        .background(GeometryReader { g in
-                            Color.clear.preference(key: TranscriptHeightKey.self, value: g.size.height)
-                        })
                         // Must be a real child INSIDE the scroll content: a
                         // background on the ScrollView (or on a LazyVStack row)
                         // lives outside the NSScrollView hierarchy, so walking
@@ -79,12 +78,10 @@ struct TranscriptView: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 .opacity(store.state.bootstrapped ? 1 : 0)
-                // Follow the content height, so streaming text growing inside
-                // one message still scrolls (not only when a new line lands).
-                .onPreferenceChange(TranscriptHeightKey.self) { _ in
-                    // Already after layout: follow directly so streaming growth
-                    // stays glued to the bottom without queued scroll work.
-                    if store.state.autoScroll { scrollToBottom(proxy, animated: false) }
+                // Follow the streaming message as its text grows, without a
+                // whole-content GeometryReader preference firing every layout.
+                .onChange(of: store.state.lines.last?.text.count ?? 0) { _, _ in
+                    if store.state.autoScroll, store.state.running { followBottom(proxy) }
                 }
                 .onChange(of: store.state.lines.count) { _, _ in
                     if store.state.autoScroll { pinToBottom(proxy, settle: true) }
@@ -99,7 +96,7 @@ struct TranscriptView: View {
                 // padding changes: keep the view pinned to the bottom so the
                 // last message stays above the floating composer.
                 .onChange(of: bottomInset) { _, _ in
-                    if store.state.autoScroll { scrollToBottom(proxy, animated: false) }
+                    if store.state.autoScroll { followBottom(proxy) }
                 }
                 .onChange(of: store.state.current) { _, _ in
                     store.state.autoScroll = true
@@ -130,6 +127,16 @@ struct TranscriptView: View {
     /// immediate scrollTo right after a history load targets an unrealized
     /// anchor and silently does nothing), with one follow-up after layout
     /// settles for very long histories.
+    /// One deferred follow scroll per height change, cancelled by the
+    /// autoScroll guard if the user scrolled up before it ran.
+    private func followBottom(_ proxy: ScrollViewProxy) {
+        let box = store
+        DispatchQueue.main.async {
+            guard box.state.autoScroll else { return }
+            scrollToBottom(proxy, animated: false)
+        }
+    }
+
     private func pinToBottom(_ proxy: ScrollViewProxy, settle: Bool = false) {
         let box = store
         DispatchQueue.main.async {
@@ -145,11 +152,6 @@ struct TranscriptView: View {
             }
         }
     }
-}
-
-private struct TranscriptHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 struct LineRowView: View, Equatable {
@@ -250,12 +252,8 @@ struct LineRowView: View, Equatable {
             )
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, padTop)
-            .task(id: fresh) {
-                guard fresh else { return }
-                highlight = true
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                withAnimation(.easeOut(duration: 0.35)) { highlight = false }
-            }
+            .onAppear { runHighlight() }
+            .onChange(of: fresh) { _, _ in runHighlight() }
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 if line.dividerBefore {
@@ -286,12 +284,19 @@ struct LineRowView: View, Equatable {
                 .padding(.leading, line.kind == .nested ? 14 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .task(id: fresh) {
-                guard fresh else { return }
-                highlight = true
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                withAnimation(.easeOut(duration: 0.35)) { highlight = false }
-            }
+            .onAppear { runHighlight() }
+            .onChange(of: fresh) { _, _ in runHighlight() }
+        }
+    }
+
+    /// Runs the warm highlight only for the freshly arrived row; old rows that
+    /// scroll into view do no work (no per-row Task is created).
+    private func runHighlight() {
+        guard fresh else { return }
+        highlight = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            withAnimation(.easeOut(duration: 0.35)) { highlight = false }
         }
     }
 

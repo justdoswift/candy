@@ -141,36 +141,54 @@ enum MarkdownRenderer {
         return out
     }
 
-    nonisolated(unsafe) private static var cache: [String: AttributedString] = [:]
+    // Keys hold the source string by reference (COW) instead of building a
+    // concatenated key that copied every long message on each body evaluation.
+    private struct RenderKey: Hashable { let size: CGFloat; let source: String }
+    private struct InlineKey: Hashable { let dark: Bool; let size: CGFloat; let weightKey: String; let colorKey: String; let source: String }
+    private struct PreparedKey: Hashable { let size: CGFloat; let source: String }
+
+    nonisolated(unsafe) private static var cache: [RenderKey: AttributedString] = [:]
+    nonisolated(unsafe) private static var renderOrder: [RenderKey] = []
     private static let cacheLock = NSLock()
 
-    nonisolated(unsafe) private static var inlineCache: [String: AttributedString] = [:]
+    nonisolated(unsafe) private static var inlineCache: [InlineKey: AttributedString] = [:]
+    nonisolated(unsafe) private static var inlineOrder: [InlineKey] = []
 
     /// Cached inline markdown render (table cells call this repeatedly while
     /// SwiftUI re-measures layout; parsing markdown every time was the main
     /// history-load slowdown).
     static func inlineCached(_ source: String, size: CGFloat, weight: Font.Weight = .regular, color: Color, colorKey: String) -> AttributedString {
         let weightKey = weight == .semibold ? "s" : "r"
-        let key = "\(Theme.isDark ? "d" : "l")|\(size)|\(weightKey)|\(colorKey)|\(source)"
+        let key = InlineKey(dark: Theme.isDark, size: size, weightKey: weightKey, colorKey: colorKey, source: source)
         cacheLock.lock()
         if let hit = inlineCache[key] { cacheLock.unlock(); return hit }
         cacheLock.unlock()
         let value = inline(source, size: size, weight: weight, color: color)
         cacheLock.lock()
-        if inlineCache.count > 600 { inlineCache.removeAll() }
+        if inlineCache.count >= 1500 {
+            let drop = inlineOrder.prefix(400)
+            for k in drop { inlineCache.removeValue(forKey: k) }
+            inlineOrder.removeFirst(drop.count)
+        }
+        if inlineCache[key] == nil { inlineOrder.append(key) }
         inlineCache[key] = value
         cacheLock.unlock()
         return value
     }
 
     static func renderCached(_ source: String) -> AttributedString {
-        let key = "\(Theme.readingSize)|\(source)"
+        let key = RenderKey(size: Theme.readingSize, source: source)
         cacheLock.lock()
         if let hit = cache[key] { cacheLock.unlock(); return hit }
         cacheLock.unlock()
         let value = render(source)
         cacheLock.lock()
-        if cache.count > 200 { cache.removeAll() }
+        if cache.count >= 300 {
+            let drop = renderOrder.prefix(80)
+            for k in drop { cache.removeValue(forKey: k) }
+            renderOrder.removeFirst(drop.count)
+        }
+        if cache[key] == nil { renderOrder.append(key) }
         cache[key] = value
         cacheLock.unlock()
         return value
@@ -205,10 +223,11 @@ enum MarkdownRenderer {
         let total: Int
     }
 
-    nonisolated(unsafe) private static var segCache: [String: Prepared] = [:]
+    nonisolated(unsafe) private static var segCache: [PreparedKey: Prepared] = [:]
+    nonisolated(unsafe) private static var segOrder: [PreparedKey] = []
 
     static func preparedCached(_ source: String) -> Prepared {
-        let key = "\(Theme.readingSize)|\(source)"
+        let key = PreparedKey(size: Theme.readingSize, source: source)
         cacheLock.lock()
         if let hit = segCache[key] { cacheLock.unlock(); return hit }
         cacheLock.unlock()
@@ -223,7 +242,12 @@ enum MarkdownRenderer {
         }
         let value = Prepared(segments: segs, counts: counts, total: total)
         cacheLock.lock()
-        if segCache.count > 200 { segCache.removeAll() }
+        if segCache.count >= 400 {
+            let drop = segOrder.prefix(100)
+            for k in drop { segCache.removeValue(forKey: k) }
+            segOrder.removeFirst(drop.count)
+        }
+        if segCache[key] == nil { segOrder.append(key) }
         segCache[key] = value
         cacheLock.unlock()
         return value
