@@ -113,6 +113,16 @@ enum SnapshotRunner {
                 Line(kind: .user, marker: "❯", text: "介绍一下这个项目"),
                 Line(kind: .assistant, marker: " ", text: "好的，Candy 是一个基于 SwiftUI 的桌面客户端，\n\n- 核心逻辑在 **CandyKit**\n- 界面在 Candy target\n- 通过 kiwi serve 通信"),
             ]
+        case "progress":
+            // Loaded-history path (Wire.messages) so the zero-height .gap rows
+            // between assistant messages are exercised.
+            s.running = false
+            s.lines = Wire.messages(fromArray: [
+                ["role": "user", "content": "看一下这个仓库"],
+                ["role": "assistant", "content": "我先读一下相关文件，确认间距是在哪一层控制的。"],
+                ["role": "assistant", "content": "找到原因了：历史消息之间多了一条空占位行，间距被算成了 0。"],
+                ["role": "assistant", "content": "现在修复并重新渲染验证。"],
+            ])
         case "thinking":
             s.running = true
             s.status = .running

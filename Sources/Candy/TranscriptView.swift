@@ -36,7 +36,7 @@ struct TranscriptView: View {
                 // will stream in; rendering it would leave a blank block
                 // between the user's message and the loading dots.
                 if !(ln.kind == .assistant && ln.text.isEmpty) {
-                    LineRowView(line: ln, prevKind: idx > 0 ? lines[idx - 1].kind : nil, idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.current.id)
+                    LineRowView(line: ln, prevKind: Self.previousKind(in: lines, before: idx), idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.current.id)
                         .equatable()
                 }
             }
@@ -179,6 +179,18 @@ struct TranscriptView: View {
                 bottomTick &+= 1
             }
         }
+    }
+
+    /// Previous visible row kind for spacing. Loaded history inserts
+    /// zero-height `.gap` rows after assistant messages; they must not count
+    /// as the previous block or progress messages would lose their gap.
+    private static func previousKind(in lines: [Line], before idx: Int) -> LineKind? {
+        var j = idx - 1
+        while j >= 0 {
+            if lines[j].kind != .gap { return lines[j].kind }
+            j -= 1
+        }
+        return nil
     }
 
     static let bottomAnchorID = "transcript-bottom"
