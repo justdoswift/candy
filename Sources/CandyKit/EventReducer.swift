@@ -12,6 +12,9 @@ public enum EventReducer {
     /// Applies an event to one session's runtime.
     public static func applyEvent(_ s: inout SessionRuntime, _ object: [String: Any]) {
         let ty = Wire.string(object["type"])
+        // Events from a child agent (depth > 0) belong to its own transcript and
+        // state; only top-level events may touch the parent session.
+        if Wire.int(object["depth"]) > 0 { return }
         switch ty {
         case "turn.start":
             // Reset the per-turn thinking tally and running tool state; the
@@ -116,9 +119,11 @@ public enum EventReducer {
             let sid = Wire.string(object["id"])
             let ok = Wire.bool(object["ok"], fallback: true)
             let ms = Wire.int(object["duration_ms"])
+            let err = Wire.string(object["error"])
             if let idx = s.subagents.firstIndex(where: { $0.id == sid }) {
                 s.subagents[idx].state = ok ? "done" : "failed"
                 s.subagents[idx].durationMs = ms > 0 ? ms : nil
+                s.subagents[idx].error = ok || err.isEmpty ? nil : err
             }
         case "background.start":
             let pid = Wire.string(object["pid"])

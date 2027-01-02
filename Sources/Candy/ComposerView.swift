@@ -1069,24 +1069,35 @@ struct SubagentPanel: View {
             .fastTooltip(collapsed ? "展开子代理" : "最小化子代理")
             if !collapsed {
             ForEach(Array(shown.enumerated()), id: \.offset) { _, r in
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: icon(r.state))
-                        .font(.system(size: 11))
-                        .foregroundStyle(stateColor(r.state))
-                        .frame(width: 14, alignment: .leading)
-                    Text(r.agent)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(r.state == "running" ? Theme.ink : Theme.ink2)
-                    Text(r.prompt)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Theme.ink2)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer(minLength: 0)
-                    if let ms = r.durationMs, r.state != "running" {
-                        Text(durationLabel(ms))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: icon(r.state))
                             .font(.system(size: 11))
-                            .foregroundStyle(Theme.muted)
+                            .foregroundStyle(stateColor(r.state))
+                            .frame(width: 14, alignment: .leading)
+                        Text(r.agent)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(r.state == "running" ? Theme.ink : Theme.ink2)
+                        Text(r.prompt)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Theme.ink2)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 0)
+                        if let ms = r.durationMs, r.state != "running" {
+                            Text(durationLabel(ms))
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.muted)
+                        }
+                    }
+                    if r.state == "failed", let err = r.error, !err.isEmpty {
+                        Text(err)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.err)
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .padding(.leading, 21)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

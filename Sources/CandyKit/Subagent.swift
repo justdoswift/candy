@@ -11,13 +11,16 @@ public struct SubagentRun: Sendable, Equatable {
     /// running | done | failed
     public var state: String
     public var durationMs: Int?
+    /// Failure reason from subagent.end (nil while running or on success).
+    public var error: String?
 
-    public init(id: String, agent: String, prompt: String, state: String, durationMs: Int? = nil) {
+    public init(id: String, agent: String, prompt: String, state: String, durationMs: Int? = nil, error: String? = nil) {
         self.id = id
         self.agent = agent
         self.prompt = prompt
         self.state = state
         self.durationMs = durationMs
+        self.error = error
     }
 }
 
