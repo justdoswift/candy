@@ -28,6 +28,7 @@ struct MarkdownTableLayout: Layout {
     }
 
     private func naturalWidths(_ subviews: Subviews) -> [CGFloat] {
+        guard columns > 0, rows > 0 else { return [] }
         var widths = [CGFloat](repeating: 0, count: columns)
         for i in 0..<subviews.count {
             let c = i % columns

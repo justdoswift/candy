@@ -23,6 +23,36 @@ final class ResourceSamplerTests: XCTestCase {
         XCTAssertFalse(snap.rows.contains { $0.name == "other" })
     }
 
+    /// A recycled pid (or malformed ps output) can repeat a pid line; the
+    /// parser used to trap on Dictionary(uniqueKeysWithValues:).
+    func testParseDuplicatePidLinesDoesNotTrap() {
+        let ps = """
+          100     1  20480  1.5 /Applications/Candy.app/Contents/MacOS/Candy
+          101   100  10240  0.5 /Applications/Candy.app/Contents/Resources/bin/kiwi
+          101   100  10240  0.5 /Applications/Candy.app/Contents/Resources/bin/kiwi
+          100     1  20480  1.5 /Applications/Candy.app/Contents/MacOS/Candy
+        """
+        let snap = ResourceSampler.parse(psOutput: ps, selfPID: 100)
+        XCTAssertEqual(snap.rows.map(\.name), ["Candy", "kiwi"])
+        XCTAssertEqual(snap.totalMemoryBytes, (20480 + 10240) * 1024)
+        // A self-loop (ppid == pid) must not spin forever.
+        let loop = """
+          100   100  20480  1.5 /Applications/Candy.app/Contents/MacOS/Candy
+          101   101  10240  0.5 /Applications/Candy.app/Contents/Resources/bin/kiwi
+        """
+        let snap2 = ResourceSampler.parse(psOutput: loop, selfPID: 100)
+        XCTAssertEqual(snap2.rows.map(\.name), ["Candy"])
+        // A parent cycle among children must not loop forever either.
+        let cycle = """
+          100     1  20480  1.5 /Applications/Candy.app/Contents/MacOS/Candy
+          101   100  10240  0.5 /kiwi
+          102   103   5120  0.2 /helper-a
+          103   102   5120  0.2 /helper-b
+        """
+        let snap3 = ResourceSampler.parse(psOutput: cycle, selfPID: 100)
+        XCTAssertTrue(snap3.rows.contains { $0.name == "Candy" })
+    }
+
     func testParseMissingSelfReturnsEmpty() {
         let ps = "  200     1   4096  0.1 /usr/bin/other\n"
         XCTAssertEqual(ResourceSampler.parse(psOutput: ps, selfPID: 999), .empty)

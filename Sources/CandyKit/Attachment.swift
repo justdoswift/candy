@@ -116,6 +116,17 @@ public struct AttachmentPayload: Sendable, Equatable {
 public enum AttachmentBuilder {
     public static let maxFileChars = 120_000
 
+    /// Reads at most `maxChars` characters (+1 to know it was truncated)
+    /// worth of bytes instead of loading a multi-GB file into memory. Called
+    /// from the main actor during send, so the bound also protects the UI.
+    private static func readBounded(_ path: String, maxChars: Int) -> String {
+        guard maxChars > 0, let fh = FileHandle(forReadingAtPath: path) else { return "" }
+        defer { try? fh.close() }
+        let byteLimit = maxChars * 4 + 4
+        let data = (try? fh.read(upToCount: byteLimit)) ?? Data()
+        return String(String(decoding: data, as: UTF8.self).prefix(maxChars + 1))
+    }
+
     public static func clipMiddle(_ text: String, max: Int) -> String {
         guard text.count > max else { return text }
         let head = max / 2
@@ -139,7 +150,7 @@ public enum AttachmentBuilder {
                 display += (display.isEmpty ? "" : " ") + "[图片 \(ai): \(a.name)]"
             case .file:
                 fi += 1
-                let content = (try? String(contentsOfFile: a.path, encoding: .utf8)) ?? ""
+                let content = readBounded(a.path, maxChars: maxFileChars)
                 let clipped = clipMiddle(content, max: maxFileChars)
                 wire += (wire.isEmpty ? "" : "\n\n") + "[文件：\(a.path)]\n" + clipped + "\n"
                 display += (display.isEmpty ? "" : " ") + "[文件 \(fi): \(a.name)]"

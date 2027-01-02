@@ -2,6 +2,12 @@ import SwiftUI
 import AppKit
 import CandyKit
 
+/// Reference box so the AppKit event monitor reads the live focus state
+/// instead of a stale copy of the SwiftUI view struct.
+private final class FocusBox {
+    var isFocused = false
+}
+
 struct ComposerView: View {
     @ObservedObject var store: AppStore
     let narrow: Bool
@@ -20,6 +26,7 @@ struct ComposerView: View {
     @State private var commandMenuFrame: CGRect = .zero
     @State private var commandChipFrame: CGRect = .zero
     @State private var hoveredOption: String?
+    @State private var focusBox = FocusBox()
     @StateObject private var activityLine = ActivityLineModel()
 
     var body: some View {
@@ -58,14 +65,17 @@ struct ComposerView: View {
             if !store.state.todos.isEmpty {
                 TodoPanel(todos: store.state.todos)
                     .padding(.bottom, 8)
+                    .transition(panelTransition)
             }
             if !store.state.subagents.isEmpty {
                 SubagentPanel(runs: store.state.subagents)
                     .padding(.bottom, 8)
+                    .transition(panelTransition)
             }
             if !store.state.backgroundJobs.isEmpty {
                 BackgroundPanel(jobs: store.state.backgroundJobs)
                     .padding(.bottom, 8)
+                    .transition(panelTransition)
             }
             VStack(spacing: 8) {
                 if !slashMatches.isEmpty {
@@ -101,6 +111,11 @@ struct ComposerView: View {
         .padding(.bottom, 14)
         .animation(.easeOut(duration: 0.18), value: store.state.infoOpen)
         .animation(.easeOut(duration: 0.16), value: store.state.autoScroll)
+        // Panels that pop in above the composer (todo / subagents / background
+        // jobs) slide-and-fade in and out instead of snapping the layout.
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: store.state.todos)
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: store.state.subagents)
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: store.state.backgroundJobs)
         .onAppear {
             focused = true
             installKeyMonitor()
@@ -111,6 +126,7 @@ struct ComposerView: View {
             if let m = mouseMonitor { NSEvent.removeMonitor(m) }
             mouseMonitor = nil
         }
+        .onChange(of: focused, initial: true) { _, v in focusBox.isFocused = v }
         .onChange(of: store.state.activity, initial: true) { _, new in activityLine.update(new) }
         .onChange(of: store.state.attachRequest) { _, _ in pickFiles() }
     }
@@ -121,7 +137,10 @@ struct ComposerView: View {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "v" {
+            // Only hijack ⌘V while the composer itself is focused: pasting an
+            // image into a settings field must stay a normal text paste.
+            if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "v",
+               focusBox.isFocused, !store.state.settingsOpen, !store.state.updateDialogOpen {
                 if pasteClipboardAttachments() { return nil }
             }
             return event
@@ -150,6 +169,7 @@ struct ComposerView: View {
         if let data = pngDataFromPasteboard(pb) {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-paste", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            prunePasteDirectory(dir)
             let url = dir.appendingPathComponent("clipboard-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(4)).png")
             if (try? data.write(to: url)) != nil {
                 store.addAttachment(path: url.path)
@@ -157,6 +177,19 @@ struct ComposerView: View {
             }
         }
         return false
+    }
+
+    /// Pasted clipboard images are written under tmp/candy-paste and never
+    /// deleted by the system promptly; drop anything older than a day so the
+    /// directory cannot grow without bound.
+    private func prunePasteDirectory(_ dir: URL) {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        let cutoff = Date().addingTimeInterval(-24 * 3600)
+        for u in items {
+            let date = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+            if date < cutoff { try? fm.removeItem(at: u) }
+        }
     }
 
     private func pngDataFromPasteboard(_ pb: NSPasteboard) -> Data? {
@@ -191,6 +224,15 @@ struct ComposerView: View {
         ("stats", "", "显示会话统计"),
         ("quit", "", "退出"),
     ]
+
+    /// Insert/remove transition for the panels above the composer: they pop
+    /// up from the bottom edge with a fade instead of snapping the layout.
+    private var panelTransition: AnyTransition {
+        .asymmetric(
+            insertion: .move(edge: .bottom).combined(with: .opacity),
+            removal: .move(edge: .bottom).combined(with: .opacity)
+        )
+    }
 
     private var slashMatches: [(name: String, hint: String, desc: String)] {
         let text = store.state.input
@@ -866,7 +908,7 @@ final class ActivityLineModel: ObservableObject {
 }
 
 enum CandyVersion {
-    static let version = "0.0.50"
+    static let version = "0.0.51"
 }
 
 /// Formats the frozen running status line above the input box (12px, left-aligned):

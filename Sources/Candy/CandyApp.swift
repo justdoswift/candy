@@ -75,21 +75,7 @@ struct CandyApp: App {
                 Button("设置…") { store.openSettings(.general) }
                     .keyboardShortcut(",", modifiers: .command)
             }
-            CommandMenu("会话") {
-                Button("切换侧栏") { store.state.sideCollapsed.toggle() }
-                    .keyboardShortcut("b", modifiers: .command)
-                Button("刷新列表") { store.refreshList() }
-                    .keyboardShortcut("r", modifiers: .command)
-                Divider()
-                ForEach(1...9, id: \.self) { n in
-                    Button("切换到会话 \(n)") {
-                        let rows = store.state.sessions.filter { store.state.place(of: $0.id) == .active }
-                        if rows.indices.contains(n - 1) { store.open(rows[n - 1].id) }
-                    }
-                    .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
-                }
-            }
-            CommandGroup(replacing: .help) {
+            CommandGroup(after: .appInfo) {
                 Button("检查更新") { Task { await store.checkForUpdates(manual: true) } }
             }
         }

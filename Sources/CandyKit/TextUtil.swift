@@ -38,7 +38,12 @@ public enum TextUtil {
     /// Context usage percentage, rounded like kiwi: (used*100 + window/2) / window.
     public static func contextPct(tokens: Int, window: Int) -> Int {
         guard window > 0, tokens > 0 else { return 0 }
-        return (tokens * 100 + window / 2) / window
+        // tokens/window come from kiwi JSON: do the math in Int64 with a
+        // bounded numerator so absurd values cannot trap on overflow.
+        let used = Int64(min(tokens, Int.max / 200))
+        let win = Int64(window)
+        let pct = (used * 100 + win / 2) / win
+        return pct > Int64(Int.max) ? Int.max : Int(pct)
     }
 
     /// Composer context-ring tooltip: percentage, raw token counts, and the

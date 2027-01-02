@@ -240,6 +240,11 @@ public final class AppStore: ObservableObject {
         }
     }
 
+    /// Shared trace file for every app-level event (the same file the kiwi
+    /// subprocess writes to), so a crash report can be stitched together from
+    /// one place.
+    private var trace: KiwiTrace { client.trace }
+
     static func cachedSetting(_ key: String, env: [String: String]) -> String? {
         let file = settingsPath(env: env)
         guard !file.isEmpty, let data = FileManager.default.contents(atPath: file),
@@ -323,16 +328,20 @@ public final class AppStore: ObservableObject {
         }
         lastUpdateCheckAt = Date()
         updateStatus = .checking
+        trace.emit("update_check", ["manual": manual, "current": appVersion])
         do {
-            guard let info = try await UpdateChecker.check(currentVersion: appVersion) else {
+            guard let info = try await UpdateChecker.check(currentVersion: appVersion, env: env) else {
                 updateStatus = .upToDate
+                trace.emit("update_check_end", ["manual": manual, "outcome": "up_to_date", "current": appVersion])
                 return
             }
             updateStatus = .downloading(info)
             let archive = try await UpdateChecker.download(info)
             let app = try await UpdateChecker.extractApp(from: archive)
             updateStatus = .ready(info, app)
+            trace.emit("update_check_end", ["manual": manual, "outcome": "ready", "version": info.version])
         } catch {
+            trace.emit("update_check_end", ["manual": manual, "outcome": "failed", "error": String(describing: error)])
             if manual {
                 updateStatus = .failed(error.localizedDescription)
             } else {
@@ -353,10 +362,12 @@ public final class AppStore: ObservableObject {
     public func installReadyUpdate() {
         guard let ready = readyUpdate else { return }
         let target = Bundle.main.bundleURL
+        trace.emit("update_install_begin", ["version": ready.info.version, "target": target.path])
         do {
             try UpdateChecker.installAndRelaunch(newApp: ready.app, target: target)
             NSApp.terminate(nil)
         } catch {
+            trace.emit("update_install_failed", ["version": ready.info.version, "error": String(describing: error)])
             updateStatus = .failed(error.localizedDescription)
         }
     }
@@ -428,6 +439,8 @@ public final class AppStore: ObservableObject {
         adoptOrphanSessions()
         state.status = .ready
         state.bootstrapped = true
+        trace.emit("bootstrap_done", ["sessions": state.sessions.count, "projects": state.projects.count,
+                                      "current": state.current, "binary": client.binary])
     }
 
     /// Sessions without a project (or whose project was removed) are filed under the
@@ -500,6 +513,7 @@ public final class AppStore: ObservableObject {
             args = String(body[sp...]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         name = name.lowercased()
+        trace.emit("slash", ["cmd": name, "args_chars": args.count])
         if name.isEmpty { note("输入 / 选择命令，或输入 /help 查看命令列表。"); return }
         switch name {
         case "help":
@@ -763,6 +777,9 @@ public final class AppStore: ObservableObject {
         state.speedRate10 = 0
         state.runStartedAt = Date()
         state.activity = "正在发送"
+        trace.emit("send", ["session": state.current, "prompt_chars": payload.prompt.count,
+                            "images": payload.images.count, "model": state.model,
+                            "new_session": state.current.isEmpty])
         if state.current.isEmpty {
             state.pending = .newForSend
             state.queuedPrompt = payload.prompt
@@ -812,7 +829,9 @@ public final class AppStore: ObservableObject {
         }
         let c = sessionClient(sid)
         let req = Wire.requestSteer(id: c.nextID(), session: sid, prompt: payload.prompt, images: payload.images)
-        if !c.steer(req) {
+        let ok = c.steer(req)
+        trace.emit("steer", ["session": sid, "prompt_chars": payload.prompt.count, "ok": ok])
+        if !ok {
             state.lines.append(Line(kind: .error, marker: "!", text: "插队发送失败：会话进程未运行"))
         }
     }
@@ -829,6 +848,7 @@ public final class AppStore: ObservableObject {
     }
 
     public func newSession() {
+        trace.emit("new_session", ["project": defaultProject()])
         state.pending = .new
         creatingProject = defaultProject()
         let nid = client.nextID()
@@ -864,6 +884,7 @@ public final class AppStore: ObservableObject {
     public func open(_ id: String) {
         clearUnread(id)
         guard id != state.current else { return }
+        trace.emit("session_open", ["session": id, "running": state.running])
         state.current = id
         state.modelMenu = false
         AppStore.cacheSetting("lastSession", id, env: env)
@@ -921,6 +942,7 @@ public final class AppStore: ObservableObject {
 
     public func stop() {
         guard state.running else { return }
+        trace.emit("stop", ["session": state.current])
         state.status = .stopping
         state.stopRequested = true
         if let c = sessionClients[state.current] {
@@ -991,6 +1013,7 @@ public final class AppStore: ObservableObject {
     /// Moves a session into the sidebar's idle fold (out of the active list).
     public func putSessionIdle(_ id: String) {
         guard !(state.running && state.current == id) else { return }
+        trace.emit("session_idle", ["session": id])
         var meta = state.sessionMeta[id] ?? SessionMeta()
         meta.place = .idle
         state.sessionMeta[id] = meta
@@ -1007,6 +1030,7 @@ public final class AppStore: ObservableObject {
     /// Moves an active or idle session into Settings › Archive.
     public func archiveSession(_ id: String) {
         guard !(state.running && state.current == id) else { return }
+        trace.emit("session_archive", ["session": id])
         var meta = state.sessionMeta[id] ?? SessionMeta()
         meta.place = .archived
         state.sessionMeta[id] = meta
@@ -1038,6 +1062,7 @@ public final class AppStore: ObservableObject {
 
     public func restoreSession(_ id: String) {
         guard !state.isRunning(id) else { return }
+        trace.emit("session_restore", ["session": id])
         var meta = state.sessionMeta[id] ?? SessionMeta()
         meta.place = .active
         state.sessionMeta[id] = meta
@@ -1050,6 +1075,7 @@ public final class AppStore: ObservableObject {
     /// Permanently removes an archived session (metadata + kiwi session file).
     public func deleteArchivedSession(_ id: String) {
         guard state.place(of: id) == .archived else { return }
+        trace.emit("session_delete", ["session": id])
         state.sessionMeta.removeValue(forKey: id)
         state.sessions.removeAll { $0.id == id }
         if state.current == id {
@@ -1363,6 +1389,7 @@ public final class AppStore: ObservableObject {
         if ty == "timeout" {
             let secs = Wire.int(obj["seconds"])
             let last = Wire.string(obj["last_event"])
+            trace.emit("session_timeout", ["session": sid, "seconds": secs, "last_event": last])
             rt.running = false
             rt.status = .error
             rt.activity = ""
@@ -1374,6 +1401,7 @@ public final class AppStore: ObservableObject {
             return
         }
         if ty == "cancelled" {
+            trace.emit("session_cancelled", ["session": sid])
             rt.running = false
             rt.status = .stopped
             rt.activity = ""
@@ -1390,6 +1418,10 @@ public final class AppStore: ObservableObject {
         }
         if ty == "response" {
             let ok = Wire.bool(obj["ok"], fallback: false)
+            if !ok {
+                trace.emit("session_error_response", ["session": sid, "kind": kind == .load ? "load" : "send",
+                                                      "error": String(Wire.string(obj["error"]).suffix(500))])
+            }
             if kind == .load {
                 if rt.pending == .load { rt.pending = .none }
                 if ok, !rt.running {
@@ -1569,6 +1601,7 @@ public final class AppStore: ObservableObject {
     }
 
     public func workError(_ why: String) {
+        trace.emit("work_error", ["reason": why])
         state.running = false
         state.status = .error
         state.pending = .none
@@ -1659,9 +1692,20 @@ public enum GitPublisher {
                     cont.resume(returning: (-1, "", "无法运行 git"))
                     return
                 }
+                // Drain stdout and stderr concurrently: reading stdout to EOF
+                // first deadlocks when git fills the stderr pipe (push progress
+                // easily exceeds the 64KB kernel buffer).
+                let errBox = DataBox()
+                let group = DispatchGroup()
+                group.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    errBox.set(errPipe.fileHandleForReading.readDataToEndOfFile())
+                    group.leave()
+                }
                 let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                group.wait()
                 p.waitUntilExit()
+                let errData = errBox.value()
                 let out = String(data: outData, encoding: .utf8) ?? ""
                 let err = String(data: errData, encoding: .utf8) ?? ""
                 cont.resume(returning: (p.terminationStatus, out.trimmingCharacters(in: .whitespacesAndNewlines), err.trimmingCharacters(in: .whitespacesAndNewlines)))
@@ -1705,6 +1749,15 @@ public enum ProjectPicker {
             }
         }
     }
+}
+
+/// Lock-protected byte buffer filled from one queue and read from another.
+final class DataBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+
+    func set(_ d: Data) { lock.lock(); data = d; lock.unlock() }
+    func value() -> Data { lock.lock(); defer { lock.unlock() }; return data }
 }
 
 /// Lock-protected buffer of protocol lines handed from the reader thread to

@@ -124,7 +124,9 @@ public enum ResourceSampler {
     /// phys_footprint (Activity Monitor's memory column); without it RSS is
     /// used (kept for the pure parser test).
     static func build(procs: [Proc], selfPID: Int32, usage: [Int32: Usage], cpuDelta: [Int32: Double], labels: [Int32: String]) -> ResourceSnapshot {
-        let byPID = Dictionary(uniqueKeysWithValues: procs.map { ($0.pid, $0) })
+        // uniquingKeysWith: a duplicated pid line (a pid recycled mid-sample, or
+        // malformed ps output) must not trap.
+        let byPID = Dictionary(procs.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
         var children: [Int32: [Int32]] = [:]
         for p in procs { children[p.ppid, default: []].append(p.pid) }
         guard let me = byPID[selfPID] else { return .empty }
@@ -203,7 +205,9 @@ public enum ResourceSampler {
                 p.arguments = ["-axo", "pid=,ppid=,rss=,pcpu=,comm="]
                 let pipe = Pipe()
                 p.standardOutput = pipe
-                p.standardError = Pipe()
+                // ps writes errors to stderr; nobody reads it, so discard it
+                // instead of risking a full-pipe block.
+                p.standardError = FileHandle.nullDevice
                 do { try p.run() } catch {
                     cont.resume(returning: "")
                     return
@@ -241,7 +245,7 @@ public enum ResourceSampler {
     public static func parse(psOutput: String, selfPID: Int32, labels: [Int32: String] = [:]) -> ResourceSnapshot {
         let procs = parseProcs(psOutput)
         guard !procs.isEmpty else { return .empty }
-        let byPID = Dictionary(uniqueKeysWithValues: procs.map { ($0.pid, $0) })
+        let byPID = Dictionary(procs.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
         var children: [Int32: [Int32]] = [:]
         for p in procs { children[p.ppid, default: []].append(p.pid) }
         guard let me = byPID[selfPID] else { return .empty }

@@ -206,8 +206,16 @@ enum SnapshotRunner {
             ? (CommandLine.arguments.drop(while: { $0 != "--scenario" }).dropFirst().first ?? "default")
             : "default"
         let state = demoState(scenario: scenario)
-        let client = KiwiClient(binary: "/usr/bin/false")
-        let store = AppStore(client: client)
+        // Offscreen rendering must never touch the real user data directory
+        // (trace logs, settings.json): point every path at a throwaway dir.
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("candy-snapshot-\(UUID().uuidString)", isDirectory: true).path
+        try? FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        var env = ProcessInfo.processInfo.environment
+        env["CANDY_HOME"] = home
+        env["HOME"] = home
+        let client = KiwiClient(binary: "/usr/bin/false", env: env)
+        let store = AppStore(client: client, env: env)
         store.state = state
         if scenario == "resources" {
             store.resourceSnapshot = ResourceSnapshot(

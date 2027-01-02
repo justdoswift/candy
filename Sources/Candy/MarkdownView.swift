@@ -153,7 +153,7 @@ enum MarkdownRenderer {
         if inlineCache.count >= 1500 {
             let drop = inlineOrder.prefix(400)
             for k in drop { inlineCache.removeValue(forKey: k) }
-            inlineOrder.removeFirst(drop.count)
+            inlineOrder.removeFirst(min(drop.count, inlineOrder.count))
         }
         if inlineCache[key] == nil { inlineOrder.append(key) }
         inlineCache[key] = value
@@ -171,7 +171,7 @@ enum MarkdownRenderer {
         if cache.count >= 300 {
             let drop = renderOrder.prefix(80)
             for k in drop { cache.removeValue(forKey: k) }
-            renderOrder.removeFirst(drop.count)
+            renderOrder.removeFirst(min(drop.count, renderOrder.count))
         }
         if cache[key] == nil { renderOrder.append(key) }
         cache[key] = value
@@ -230,7 +230,7 @@ enum MarkdownRenderer {
         if segCache.count >= 400 {
             let drop = segOrder.prefix(100)
             for k in drop { segCache.removeValue(forKey: k) }
-            segOrder.removeFirst(drop.count)
+            segOrder.removeFirst(min(drop.count, segOrder.count))
         }
         if segCache[key] == nil { segOrder.append(key) }
         segCache[key] = value

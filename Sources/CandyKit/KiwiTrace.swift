@@ -32,6 +32,29 @@ public final class KiwiTrace: @unchecked Sendable {
         return f.string(from: Date())
     }
 
+    /// Recursively turns a field value into something JSONSerialization can
+    /// always encode. Non-JSON objects (Date, URL, custom types), non-finite
+    /// numbers and dictionaries with non-string keys are stringified instead
+    /// of letting JSONSerialization raise an ObjC exception (which would crash
+    /// the app instead of dropping a trace line).
+    static func sanitize(_ v: Any) -> Any {
+        if v is NSNull { return v }
+        if let s = v as? String { return s }
+        if let n = v as? NSNumber {
+            if CFGetTypeID(n) == CFBooleanGetTypeID() { return n }
+            return n.doubleValue.isFinite ? n : String(describing: v)
+        }
+        if let d = v as? Double { return d.isFinite ? d : String(describing: v) }
+        if let f = v as? Float { return f.isFinite ? f : String(describing: v) }
+        if let a = v as? [Any] { return a.map { sanitize($0) } }
+        if let d = v as? [String: Any] {
+            var out: [String: Any] = [:]
+            for (k, val) in d { out[k] = sanitize(val) }
+            return out
+        }
+        return String(describing: v)
+    }
+
     /// Writes one event line. Fields are JSON-serialized as-is; anything that
     /// is not JSON-serializable is stringified instead of dropping the event.
     public func emit(_ event: String, _ fields: [String: Any] = [:]) {
@@ -40,16 +63,22 @@ public final class KiwiTrace: @unchecked Sendable {
             "event": event,
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
         ]
-        for (k, v) in fields { obj[k] = v }
-        var data: Data
-        if let d = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) {
-            data = d
-        } else {
+        for (k, v) in fields { obj[k] = KiwiTrace.sanitize(v) }
+        guard JSONSerialization.isValidJSONObject(obj),
+              let data0 = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else {
+            // Last-resort flat line: every field stringified, never a crash.
             var flat: [String: Any] = ["ts": obj["ts"]!, "event": event]
             for (k, v) in fields { flat[k] = String(describing: v) }
-            guard let d = try? JSONSerialization.data(withJSONObject: flat, options: [.sortedKeys]) else { return }
-            data = d
+            guard JSONSerialization.isValidJSONObject(flat),
+                  let d = try? JSONSerialization.data(withJSONObject: flat, options: [.sortedKeys]) else { return }
+            write(d)
+            return
         }
+        write(data0)
+    }
+
+    private func write(_ data0: Data) {
+        var data = data0
         data.append(10)
         lock.lock(); defer { lock.unlock() }
         let fm = FileManager.default

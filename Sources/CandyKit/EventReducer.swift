@@ -139,8 +139,8 @@ public enum EventReducer {
                 }
             }
         case "turn.end":
-            let pt = Wire.int(object["prompt_tokens"])
-            let ct = Wire.int(object["completion_tokens"])
+            let pt = saneCount(Wire.int(object["prompt_tokens"]))
+            let ct = saneCount(Wire.int(object["completion_tokens"]))
             if pt > 0 { s.ctxTokens = pt + ct }
             let rate = measuredSpeed(
                 output: ct,
@@ -167,10 +167,10 @@ public enum EventReducer {
                 s.lines[last].dividerBefore = true
             }
             s.runHadTools = false
-            let turns = Wire.int(object["turns"])
-            let ms = Wire.int(object["elapsed_ms"])
-            let pt = Wire.int(object["prompt_tokens"])
-            let ct = Wire.int(object["completion_tokens"])
+            let turns = saneCount(Wire.int(object["turns"]))
+            let ms = saneCount(Wire.int(object["elapsed_ms"]))
+            let pt = saneCount(Wire.int(object["prompt_tokens"]))
+            let ct = saneCount(Wire.int(object["completion_tokens"]))
             let total = pt + ct
             let secs = (ms + 500) / 1000
             s.lines.append(Line(kind: .meta, marker: " ", text: "── \(turns) 轮 · \(secs) 秒 · \(TextUtil.fmtThousands(total)) 词元 ──"))
@@ -183,7 +183,20 @@ public enum EventReducer {
     /// over the decode window from the first output of any kind to the end,
     /// with guards against non-streams and bursts. Returns 0 when timing
     /// cannot tell a speed.
+    /// Token/time values come straight from kiwi JSON: clamp them before any
+    /// arithmetic so a bogus huge number cannot trap on Int overflow.
+    private static func saneCount(_ n: Int) -> Int {
+        max(0, min(n, 1_000_000_000))
+    }
+
     static func measuredSpeed(output: Int, reasoning: Int, ms: Int, ttft: Int, think: Int, firstText: Int, flow: Int) -> Int {
+        let output = saneCount(output)
+        let reasoning = saneCount(reasoning)
+        let ms = saneCount(ms)
+        let ttft = saneCount(ttft)
+        let think = saneCount(think)
+        let firstText = saneCount(firstText)
+        let flow = saneCount(flow)
         if ttft == 0 || ms == 0 { return 0 }
         var tokens = output
         var start = ttft
@@ -201,18 +214,19 @@ public enum EventReducer {
         }
         if start >= ms { return 0 }
         let w = ms - start
-        if tokens == 0 || w < 100 || tokens * 1000 > 10000 * w { return 0 }
+        if tokens == 0 || w < 100 || Int64(tokens) * 1000 > Int64(w) * 10000 { return 0 }
         let tail = ms > from ? ms - from : 0
-        if flow > 0 && flow * 4 < tail { return 0 }
+        if flow > 0 && Int64(flow) * 4 < Int64(tail) { return 0 }
         // The held-window guard rejects non-stream bursts; when flow timing
         // proves the reply streamed progressively, a short decode window after
         // a long prompt prefill is a real (fast) speed, not a held burst.
         if flow == 0 && w < 1000 && start > 4 * w { return 0 }
         if reasoning > 0 && firstText > 0 {
             let ftDelta = firstText > ttft ? firstText - ttft : 0
-            if answer * ftDelta > 20 * reasoning * tail { return 0 }
+            // Double math: even clamped Int64 products can overflow here.
+            if Double(answer) * Double(ftDelta) > 20 * Double(reasoning) * Double(tail) { return 0 }
         }
-        return tokens * 10000 / w
+        return Int(Int64(tokens) * 10000 / Int64(w))
     }
 
     static func bumpTool(_ c: inout ToolCounts, _ name: String) {

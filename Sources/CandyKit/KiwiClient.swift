@@ -109,7 +109,6 @@ public final class KiwiClient: @unchecked Sendable {
     private var readerBuffer = Data()
     private var currentBox: SendBox?
     private var readerClosed = false
-    private var pendingOut: [Data] = []
     private var cancelFlag = false
     /// Ids of in-flight session.steer requests; their response lines are
     /// consumed here instead of reaching the running send's box.
@@ -149,8 +148,27 @@ public final class KiwiClient: @unchecked Sendable {
     }
 
     /// Terminates the process (used for short-lived control-plane clients).
+    /// The actual wait/kill runs off the calling thread: callers include the
+    /// main actor, and a stuck kiwi must not freeze the UI for up to 2.5s.
     public func shutdown() {
-        terminateProcess(reason: "shutdown")
+        lock.lock()
+        let p = process
+        let box = currentBox
+        let pendingID = box?.expectedID ?? -1
+        currentBox = nil
+        process = nil
+        inPipe = nil
+        outPipe = nil
+        processCwd = nil
+        readerBuffer = Data()
+        lock.unlock()
+        // Wake any in-flight request: its reader EOF is ignored now that the
+        // pipe was detached, so it would otherwise wait for the full timeout.
+        box?.feed(nil)
+        guard let p else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            self?.stopProcess(p, reason: "shutdown", pendingID: pendingID)
+        }
     }
 
     /// PID of the live kiwi process, if any.
@@ -196,17 +214,24 @@ public final class KiwiClient: @unchecked Sendable {
         lock.lock()
         cancelFlag = true
         let p = process
+        let pendingID = currentBox?.expectedID ?? -1
         lock.unlock()
         guard let p, p.isRunning else { return }
-        trace.emit("cancel_requested", ["kiwi_pid": Int(p.processIdentifier), "pending_id": currentBox?.expectedID ?? -1])
+        trace.emit("cancel_requested", ["kiwi_pid": Int(p.processIdentifier), "pending_id": pendingID])
         p.terminate()
         // A kiwi stuck inside a long codemode script can ignore SIGTERM;
-        // escalate so stop always takes effect promptly.
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.2) {
-            if p.isRunning {
-                self.trace.emit("terminate", ["kiwi_pid": Int(p.processIdentifier), "reason": "user_cancel_sigkill"])
-                kill(p.processIdentifier, SIGKILL)
-            }
+        // escalate so stop always takes effect promptly. Only kill the exact
+        // process we cancelled, and only while it is still the current one:
+        // killing a stale PID after the process was reaped can hit an unrelated
+        // process that reused the number.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let stillCurrent = self.process === p && p.isRunning
+            self.lock.unlock()
+            guard stillCurrent else { return }
+            self.trace.emit("terminate", ["kiwi_pid": Int(p.processIdentifier), "reason": "user_cancel_sigkill"])
+            kill(p.processIdentifier, SIGKILL)
         }
     }
 
@@ -264,9 +289,9 @@ public final class KiwiClient: @unchecked Sendable {
         readerBuffer = Data()
         lock.unlock()
         if let old, old.isRunning {
-            trace.emit("terminate", ["kiwi_pid": Int(old.processIdentifier), "reason": "respawn_new_cwd", "was_running": true, "sigkill": false])
-            old.terminate()
-            old.waitUntilExit()
+            // Never waitUntilExit() here: it runs a nested run loop and can hang
+            // forever (see terminateProcess). Poll + escalate instead.
+            stopProcess(old, reason: "respawn_new_cwd")
         }
         let p = makeProcess(workdir: workdir)
         guard let outP = p.standardOutput as? Pipe,
@@ -275,10 +300,10 @@ public final class KiwiClient: @unchecked Sendable {
             let chunk = handle.availableData
             if chunk.isEmpty {
                 handle.readabilityHandler = nil
-                self?.readerEOF()
+                self?.readerEOF(handle: handle)
                 return
             }
-            self?.readerData(chunk)
+            self?.readerData(chunk, from: handle)
         }
         do {
             try p.run()
@@ -312,7 +337,6 @@ public final class KiwiClient: @unchecked Sendable {
         outPipe = outP
         readerBuffer = Data()
         readerClosed = false
-        pendingOut.removeAll()
         steerIDs.removeAll()
         lastEventType = ""
         lastEventAt = Date()
@@ -321,9 +345,12 @@ public final class KiwiClient: @unchecked Sendable {
         return inP
     }
 
-    private func readerData(_ chunk: Data) {
+    private func readerData(_ chunk: Data, from handle: FileHandle) {
         var out: [Data] = []
         lock.lock()
+        // A replaced process's pipe can still deliver a final chunk after the
+        // new process is installed; never mix its bytes into the new buffer.
+        guard outPipe?.fileHandleForReading === handle else { lock.unlock(); return }
         readerBuffer.append(chunk)
         while let nl = readerBuffer.firstIndex(of: 10) {
             let line = readerBuffer.subdata(in: 0..<nl)
@@ -348,9 +375,6 @@ public final class KiwiClient: @unchecked Sendable {
                 lock.lock()
                 let isSteer = steerIDs.remove(rid) != nil
                 let box = currentBox
-                if !isSteer && box == nil {
-                    var d = line; d.append(10); pendingOut.append(d); lock.unlock(); continue
-                }
                 lock.unlock()
                 if isSteer { continue }
                 guard let box else { continue }
@@ -358,11 +382,11 @@ public final class KiwiClient: @unchecked Sendable {
                 box.feed(d)
                 continue
             }
+            // Lines that arrive with no active request belong to no consumer:
+            // buffering them would attribute a previous request's trailing
+            // events to the next session. Drop them.
             lock.lock()
             let box = currentBox
-            if box == nil {
-                var d = line; d.append(10); pendingOut.append(d); lock.unlock(); continue
-            }
             lock.unlock()
             guard let box else { continue }
             var d = line; d.append(10)
@@ -370,8 +394,11 @@ public final class KiwiClient: @unchecked Sendable {
         }
     }
 
-    private func readerEOF() {
+    private func readerEOF(handle: FileHandle) {
         lock.lock()
+        // EOF from a process that has already been replaced (respawn) must not
+        // clear the new process's state or fail its in-flight request.
+        guard outPipe?.fileHandleForReading === handle else { lock.unlock(); return }
         let box = currentBox
         let pendingID = box?.expectedID ?? -1
         let lastTy = lastEventType
@@ -400,6 +427,16 @@ public final class KiwiClient: @unchecked Sendable {
         readerBuffer = Data()
         lock.unlock()
         guard let p else { return }
+        stopProcess(p, reason: reason, pendingID: pendingID)
+    }
+
+    /// Terminate one process, escalating to SIGKILL if it ignores SIGTERM.
+    /// Never calls waitUntilExit(): it runs a nested run loop and can block
+    /// forever if the termination notification was already consumed (observed
+    /// hanging the test runner). Foundation reaps exited processes on its own
+    /// monitor queue. Holding `p` keeps its PID from being recycled while we
+    /// poll isRunning, so the SIGKILL cannot hit an unrelated process.
+    private func stopProcess(_ p: Process, reason: String, pendingID: Int = -1) {
         let pid = p.processIdentifier
         let wasRunning = p.isRunning
         if p.isRunning { p.terminate() }
@@ -414,10 +451,6 @@ public final class KiwiClient: @unchecked Sendable {
         }
         trace.emit("terminate", ["kiwi_pid": Int(pid), "reason": reason, "pending_id": pendingID,
                                  "was_running": wasRunning, "sigkill": escalated])
-        // Do not call waitUntilExit() here: it runs a nested run loop and can
-        // block forever if the termination notification was already consumed
-        // (observed hanging the test runner). Foundation reaps exited
-        // processes on its own monitor queue.
     }
 
     private func runBlocking(request: String, workdir: String, timeout: TimeInterval, onLine: (@Sendable (String) -> Void)?) -> [String] {
@@ -428,9 +461,20 @@ public final class KiwiClient: @unchecked Sendable {
         let reqObj = Wire.parse(request)
         let rid = reqObj.map { Wire.int($0["id"]) }
         let method = reqObj.flatMap { $0["method"] as? String } ?? ""
+        // A cancel() that arrived after this request was dispatched but before
+        // we got the lock must not be lost: honour it immediately instead of
+        // resetting the flag and spawning a fresh process to run the request.
         lock.lock()
+        let cancelledBeforeStart = cancelFlag
         cancelFlag = false
         lock.unlock()
+        if cancelledBeforeStart {
+            let line = "{\"type\":\"cancelled\"}"
+            onLine?(line)
+            trace.emit("request_end", ["id": rid ?? 0, "method": method, "outcome": "cancelled",
+                                       "elapsed_s": 0, "lines": 1])
+            return [line]
+        }
         let box = SendBox(expectedID: rid, onLine: onLine)
         guard let inP = ensureProcess(workdir: workdir) else {
             trace.emit("request_no_process", ["id": rid ?? 0, "method": method, "timeout_s": timeout])
@@ -439,19 +483,21 @@ public final class KiwiClient: @unchecked Sendable {
         lock.lock()
         let alreadyClosed = readerClosed
         if !alreadyClosed { currentBox = box }
-        let pending = pendingOut
-        pendingOut.removeAll()
         lock.unlock()
-        for d in pending { box.feed(d) }
         if alreadyClosed {
             // Process died before the request was sent; fail this request fast.
             terminateProcess()
             box.feed(nil)
             return box.drain()
         }
+        // Same write lock as steer(): two concurrent writes to the pipe can
+        // interleave and corrupt a JSONL protocol line.
+        writeLock.lock()
         do {
             try inP.fileHandleForWriting.write(contentsOf: Data((request + "\n").utf8))
+            writeLock.unlock()
         } catch {
+            writeLock.unlock()
             lock.lock()
             if currentBox === box { currentBox = nil }
             lock.unlock()
@@ -466,6 +512,7 @@ public final class KiwiClient: @unchecked Sendable {
         lock.lock()
         if currentBox === box { currentBox = nil }
         let userCancelled = cancelFlag
+        cancelFlag = false
         let stillRunning = process?.isRunning ?? false
         let lastTy = lastEventType
         let lastAt = lastEventAt

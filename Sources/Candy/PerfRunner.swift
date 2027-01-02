@@ -14,11 +14,13 @@ enum PerfRunner {
             guard let i = args.firstIndex(of: name), i + 1 < args.count, let v = Int(args[i + 1]) else { return def }
             return v
         }
-        let n = intArg("--messages", 400)
-        let hold = intArg("--hold", 0)
-        let width = CGFloat(intArg("--width", 900))
-        let height = CGFloat(intArg("--height", 700))
-        let passes = intArg("--passes", 30)
+        // Clamp user-supplied counts: a negative value would trap in 0..<n
+        // or divide by zero when averaging passes.
+        let n = max(0, intArg("--messages", 400))
+        let hold = max(0, intArg("--hold", 0))
+        let width = CGFloat(max(1, intArg("--width", 900)))
+        let height = CGFloat(max(1, intArg("--height", 700)))
+        let passes = max(1, intArg("--passes", 30))
 
         SnapshotContext.isRendering = false
         var state = AppState()
@@ -43,10 +45,17 @@ enum PerfRunner {
         var rt = SessionRuntime()
         rt.lines = lines
         state.runtimes["s-perf"] = rt
-        let client = KiwiClient(binary: "/usr/bin/false")
-        let store = AppStore(client: client)
+        // Never resolve real user data paths while benchmarking offscreen.
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("candy-perf-\(UUID().uuidString)", isDirectory: true).path
+        try? FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        var env = ProcessInfo.processInfo.environment
+        env["CANDY_HOME"] = home
+        env["HOME"] = home
+        let client = KiwiClient(binary: "/usr/bin/false", env: env)
+        let store = AppStore(client: client, env: env)
         store.state = state
-        let themes = ThemeController(env: ["CANDY_HOME": "/tmp/candy-perf-none"], overrideID: ThemeController.candyThemeID)
+        let themes = ThemeController(env: ["CANDY_HOME": home], overrideID: ThemeController.candyThemeID)
 
         let root = TranscriptView(store: store)
             .environmentObject(themes)

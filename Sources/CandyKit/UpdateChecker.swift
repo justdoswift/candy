@@ -94,8 +94,8 @@ public enum UpdateChecker {
     }
 
     /// Returns an UpdateInfo only when the feed's version is newer than current.
-    public static func check(currentVersion: String, feed: URL? = nil) async throws -> UpdateInfo? {
-        let env = ProcessInfo.processInfo.environment
+    public static func check(currentVersion: String, feed: URL? = nil,
+                             env: [String: String] = ProcessInfo.processInfo.environment) async throws -> UpdateInfo? {
         let url = feed ?? env["CANDY_UPDATE_FEED"].flatMap { URL(string: $0) } ?? URL(string: defaultFeed)!
         var req = URLRequest(url: url, timeoutInterval: 10)
         req.setValue("Candy/\(currentVersion)", forHTTPHeaderField: "User-Agent")
@@ -113,10 +113,19 @@ public enum UpdateChecker {
         guard code == 200 else { throw UpdateError.badResponse(code) }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-update-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let name = info.assetName.isEmpty ? "update.zip" : info.assetName
+        guard let name = safeAssetName(info.assetName) else { throw UpdateError.badPayload }
         let dest = dir.appendingPathComponent(name)
         try FileManager.default.moveItem(at: tmp, to: dest)
         return dest
+    }
+
+    /// assetName comes from the remote feed: reduce it to a plain file name so
+    /// it can never escape the per-update temp directory (../ or an absolute
+    /// path). Returns nil for names that are empty or only dots.
+    public static func safeAssetName(_ raw: String) -> String? {
+        let base = ((raw.isEmpty ? "update.zip" : raw) as NSString).lastPathComponent
+        guard !base.isEmpty, base != ".", base != "..", !base.contains("/") else { return nil }
+        return base
     }
 
     /// Extracts a downloaded zip with ditto and returns the Candy.app inside.
@@ -131,17 +140,53 @@ public enum UpdateChecker {
         throw UpdateError.noAppInArchive
     }
 
+    /// Single-quotes a value for POSIX sh so paths containing quotes, `$`,
+    /// backticks or spaces cannot break or inject into the replacement script.
+    public static func shellSingleQuote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
     /// Writes a helper script that waits for this process to exit, swaps the
     /// app bundle at target with newApp, and reopens it.
+    ///
+    /// The new bundle is fully copied to a staging path first; the old bundle
+    /// is only moved aside once that succeeded, so a failed copy (disk full,
+    /// permission denied) leaves the installed app untouched and reopened.
     public static func replacementScript(newApp: URL, target: URL) -> String {
+        let src = shellSingleQuote(newApp.path)
+        let dst = shellSingleQuote(target.path)
         return """
         #!/bin/sh
+        trap 'rm -f "$0"' EXIT
         PID=\(ProcessInfo.processInfo.processIdentifier)
         while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
-        rm -rf "\(target.path)"
-        /usr/bin/ditto "\(newApp.path)" "\(target.path)"
-        /usr/bin/xattr -cr "\(target.path)"
-        /usr/bin/open "\(target.path)"
+        SRC=\(src)
+        DST=\(dst)
+        STAGE="$DST.candy-update.$$"
+        BACKUP="$DST.candy-update-old.$$"
+        rm -rf "$STAGE" "$BACKUP"
+        if ! /usr/bin/ditto "$SRC" "$STAGE"; then
+          rm -rf "$STAGE"
+          /usr/bin/open "$DST"
+          exit 1
+        fi
+        /usr/bin/xattr -cr "$STAGE" 2>/dev/null || true
+        if [ -e "$DST" ]; then
+          if ! mv "$DST" "$BACKUP"; then
+            rm -rf "$STAGE"
+            /usr/bin/open "$DST"
+            exit 1
+          fi
+        fi
+        if mv "$STAGE" "$DST"; then
+          rm -rf "$BACKUP"
+          /usr/bin/open "$DST"
+        else
+          if [ -e "$BACKUP" ]; then mv "$BACKUP" "$DST"; fi
+          rm -rf "$STAGE"
+          /usr/bin/open "$DST"
+          exit 1
+        fi
         """
     }
 
@@ -164,14 +209,18 @@ public enum UpdateChecker {
                 p.arguments = args
                 let err = Pipe()
                 p.standardError = err
-                p.standardOutput = Pipe()
+                // Discard stdout: an unread pipe blocks the child once it fills
+                // the 64KB kernel buffer, and ditto can emit a lot of progress.
+                p.standardOutput = FileHandle.nullDevice
                 do { try p.run() } catch {
                     cont.resume(throwing: error)
                     return
                 }
+                // Read stderr to EOF before waiting for exit: reading it only
+                // after waitUntilExit deadlocks when the child fills the pipe.
+                let data = err.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
                 if p.terminationStatus != 0 {
-                    let data = err.fileHandleForReading.readDataToEndOfFile()
                     let msg = String(data: data, encoding: .utf8) ?? ""
                     cont.resume(throwing: UpdateError.commandFailed(msg.isEmpty ? "\(path) failed" : msg))
                 } else {
