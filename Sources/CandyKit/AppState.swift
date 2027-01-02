@@ -48,6 +48,8 @@ public struct SessionRuntime: Sendable, Equatable {
     public var todos: [TodoItem] = []
     /// Background bash jobs started by the agent (shown like the todo list).
     public var backgroundJobs: [BackgroundJob] = []
+    /// Subagents the agent delegated to (shown above the composer).
+    public var subagents: [SubagentRun] = []
     public var running: Bool = false
     public var status: RunStatus = .ready
     /// Short live activity shown in the composer placeholder while a run is in
@@ -152,6 +154,11 @@ public struct AppState: Sendable {
     public var backgroundJobs: [BackgroundJob] {
         get { runtimes[current]?.backgroundJobs ?? [] }
         set { runtimes[current, default: SessionRuntime()].backgroundJobs = newValue }
+    }
+    /// Subagents the agent delegated to (shown above the composer).
+    public var subagents: [SubagentRun] {
+        get { runtimes[current]?.subagents ?? [] }
+        set { runtimes[current, default: SessionRuntime()].subagents = newValue }
     }
     /// Bumped by the ⌘O menu command to open the attach panel.
     public var attachRequest: Int = 0

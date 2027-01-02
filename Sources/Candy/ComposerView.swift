@@ -59,6 +59,10 @@ struct ComposerView: View {
                 TodoPanel(todos: store.state.todos)
                     .padding(.bottom, 8)
             }
+            if !store.state.subagents.isEmpty {
+                SubagentPanel(runs: store.state.subagents)
+                    .padding(.bottom, 8)
+            }
             if !store.state.backgroundJobs.isEmpty {
                 BackgroundPanel(jobs: store.state.backgroundJobs)
                     .padding(.bottom, 8)
@@ -862,7 +866,7 @@ final class ActivityLineModel: ObservableObject {
 }
 
 enum CandyVersion {
-    static let version = "0.0.48"
+    static let version = "0.0.49"
 }
 
 /// Formats the frozen running status line above the input box (12px, left-aligned):
@@ -963,6 +967,76 @@ struct TodoPanel: View {
         case "in_progress": return "circle.lefthalf.filled"
         default: return "circle"
         }
+    }
+}
+
+/// Subagents the agent delegated to (kiwi subagent.start / subagent.end),
+/// shown above the composer like the background jobs.
+struct SubagentPanel: View {
+    let runs: [SubagentRun]
+
+    var body: some View {
+        let shown = runs
+        let running = shown.filter { $0.state == "running" }.count
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "person.2")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                Text("子代理")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.ink2)
+                Text(running > 0 ? "\(running) 运行中 · \(shown.count)" : "\(shown.count)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 0)
+            }
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, r in
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Image(systemName: icon(r.state))
+                        .font(.system(size: 11))
+                        .foregroundStyle(stateColor(r.state))
+                        .frame(width: 14, alignment: .leading)
+                    Text(r.agent)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(r.state == "running" ? Theme.ink : Theme.ink2)
+                    Text(r.prompt)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.ink2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    if let ms = r.durationMs, r.state != "running" {
+                        Text(durationLabel(ms))
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(GlassSurface(radius: 16))
+    }
+
+    private func icon(_ state: String) -> String {
+        switch state {
+        case "done": return "checkmark.circle.fill"
+        case "failed": return "xmark.circle.fill"
+        default: return "circle.dotted"
+        }
+    }
+
+    private func stateColor(_ state: String) -> Color {
+        if state == "running" { return Theme.accent }
+        if state == "failed" { return Theme.err }
+        return Theme.muted
+    }
+
+    private func durationLabel(_ ms: Int) -> String {
+        if ms >= 1000 { return String(format: "%.1fs", Double(ms) / 1000.0) }
+        return "\(ms)ms"
     }
 }
 

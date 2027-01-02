@@ -87,6 +87,28 @@ public enum EventReducer {
             if !err.isEmpty {
                 s.lines.append(Line(kind: .error, marker: "!", text: "工具执行出错：\(TextUtil.clipPreview(err, max: 120))"))
             }
+        case "subagent.start":
+            let sid = Wire.string(object["id"])
+            let agent = Wire.string(object["agent"])
+            let prompt = Wire.string(object["prompt"])
+            if !sid.isEmpty {
+                if let idx = s.subagents.firstIndex(where: { $0.id == sid }) {
+                    s.subagents[idx].agent = agent.isEmpty ? s.subagents[idx].agent : agent
+                    s.subagents[idx].prompt = prompt.isEmpty ? s.subagents[idx].prompt : prompt
+                    s.subagents[idx].state = "running"
+                    s.subagents[idx].durationMs = nil
+                } else {
+                    s.subagents.append(SubagentRun(id: sid, agent: agent.isEmpty ? "subagent" : agent, prompt: prompt, state: "running"))
+                }
+            }
+        case "subagent.end":
+            let sid = Wire.string(object["id"])
+            let ok = Wire.bool(object["ok"], fallback: true)
+            let ms = Wire.int(object["duration_ms"])
+            if let idx = s.subagents.firstIndex(where: { $0.id == sid }) {
+                s.subagents[idx].state = ok ? "done" : "failed"
+                s.subagents[idx].durationMs = ms > 0 ? ms : nil
+            }
         case "background.start":
             let pid = Wire.string(object["pid"])
             let command = Wire.string(object["command"])

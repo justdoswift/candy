@@ -221,6 +221,7 @@ public final class AppStore: ObservableObject {
     /// When each finished background job was first seen finished, so the
     /// panel can show 完成/退出码 briefly and then close itself.
     private var backgroundFinishedAt: [String: Date] = [:]
+    private var subagentFinishedAt: [String: Date] = [:]
     private var backgroundReconcileTask: Task<Void, Never>?
 
     public init(client: KiwiClient, env: [String: String] = ProcessInfo.processInfo.environment, appVersion: String = "0.0.4") {
@@ -740,6 +741,7 @@ public final class AppStore: ObservableObject {
         state.attachments = []
         state.todos = []
         state.backgroundJobs = []
+        state.subagents = []
         state.stopRequested = false
         // A new turn appends to the session file: stop any older-history
         // paging so offsets from the end stay valid.
@@ -1462,7 +1464,7 @@ public final class AppStore: ObservableObject {
             rt.newest = rt.lines.count - 1
         }
         state.runtimes[sid] = rt
-        if ty == "background.start" || ty == "background.update" {
+        if ty == "background.start" || ty == "background.update" || ty == "subagent.start" || ty == "subagent.end" {
             startBackgroundReconcile()
         }
     }
@@ -1474,17 +1476,31 @@ public final class AppStore: ObservableObject {
     public func reconcileBackgroundJobs(now: Date = Date(), grace: TimeInterval = 2.0) {
         let snapshot = state.runtimes
         var live: Set<String> = []
-        for (sid, rt) in snapshot where !rt.backgroundJobs.isEmpty {
-            let kept = BackgroundJobReconciler.step(jobs: rt.backgroundJobs, finishedAt: &backgroundFinishedAt, now: now, grace: grace)
-            for j in kept { live.insert(j.pid) }
-            if kept != rt.backgroundJobs {
-                var r = rt
-                r.backgroundJobs = kept
-                state.runtimes[sid] = r
+        var liveSubs: Set<String> = []
+        for (sid, rt) in snapshot where !rt.backgroundJobs.isEmpty || !rt.subagents.isEmpty {
+            var r = rt
+            var changed = false
+            if !rt.backgroundJobs.isEmpty {
+                let kept = BackgroundJobReconciler.step(jobs: rt.backgroundJobs, finishedAt: &backgroundFinishedAt, now: now, grace: grace)
+                for j in kept { live.insert(j.pid) }
+                if kept != rt.backgroundJobs {
+                    r.backgroundJobs = kept
+                    changed = true
+                }
             }
+            if !rt.subagents.isEmpty {
+                let kept = SubagentReconciler.step(runs: rt.subagents, finishedAt: &subagentFinishedAt, now: now, grace: grace)
+                for s in kept { liveSubs.insert(s.id) }
+                if kept != rt.subagents {
+                    r.subagents = kept
+                    changed = true
+                }
+            }
+            if changed { state.runtimes[sid] = r }
         }
         // Forget timestamps of jobs that are gone (session switched/closed).
         backgroundFinishedAt = backgroundFinishedAt.filter { live.contains($0.key) }
+        subagentFinishedAt = subagentFinishedAt.filter { liveSubs.contains($0.key) }
     }
 
     /// Starts the 0.5s reconcile loop when it is not already running.
@@ -1495,7 +1511,7 @@ public final class AppStore: ObservableObject {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 guard let self else { return }
                 self.reconcileBackgroundJobs()
-                let hasJobs = self.state.runtimes.values.contains { !$0.backgroundJobs.isEmpty }
+                let hasJobs = self.state.runtimes.values.contains { !$0.backgroundJobs.isEmpty || !$0.subagents.isEmpty }
                 if !hasJobs {
                     self.backgroundReconcileTask = nil
                     return
