@@ -169,7 +169,8 @@ public enum EventReducer {
             if !s.pendingSteers.isEmpty {
                 let st = s.pendingSteers.removeFirst()
                 s.newAssistantLine = true
-                s.lines.append(Line(kind: .user, marker: "❯", text: st.display))
+                let parsed = UserMessageDisplay.split(st.display, images: st.images)
+                s.lines.append(Line(kind: .user, marker: "❯", text: parsed.body, images: parsed.images))
             }
         case "error":
             pushError(&s, Wire.string(object["message"]))

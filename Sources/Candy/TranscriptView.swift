@@ -293,14 +293,25 @@ struct LineRowView: View, Equatable {
         } else if line.kind == .user {
             HStack(alignment: .top, spacing: 8) {
                 UserMessageMarker()
-                Text(line.text)
-                    .font(.system(size: Theme.readingSize))
-                    .foregroundStyle(Theme.ink)
-                    .lineSpacing(7)
-                    .textSelection(.enabled)
-                    .padding(.leading, 13)
-                    .padding(.trailing, 10)
-                    .padding(.vertical, 4)
+                VStack(alignment: .leading, spacing: 6) {
+                    if !line.text.isEmpty {
+                        Text(line.text)
+                            .font(.system(size: Theme.readingSize))
+                            .foregroundStyle(Theme.ink)
+                            .lineSpacing(7)
+                            .textSelection(.enabled)
+                    }
+                    if !line.images.isEmpty {
+                        HStack(alignment: .top, spacing: 6) {
+                            ForEach(Array(line.images.enumerated()), id: \.offset) { _, p in
+                                UserImageThumbnail(path: p)
+                            }
+                        }
+                    }
+                }
+                .padding(.leading, 13)
+                .padding(.trailing, 10)
+                .padding(.vertical, 4)
             }
             .fixedSize(horizontal: false, vertical: true)
             .background(

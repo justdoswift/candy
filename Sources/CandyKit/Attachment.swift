@@ -122,6 +122,37 @@ public enum BackgroundJobReconciler {
     }
 }
 
+/// Splits a user message into the text the user typed and the image files
+/// attached to it. kiwi stores an attachment as a "[Image: /path]" note
+/// (followed by a model-facing vision description) inside the message text;
+/// Candy's local send display uses "[图片 N: name]" tokens instead, whose
+/// paths are carried separately.
+public enum UserMessageDisplay {
+    public static func split(_ text: String, images: [String] = []) -> (body: String, images: [String]) {
+        if let r = text.range(of: "[Image: ") {
+            var paths: [String] = []
+            var rest = text[r.lowerBound...]
+            while let m = rest.range(of: "[Image: ") {
+                let after = rest[m.upperBound...]
+                guard let close = after.firstIndex(of: "]") else { break }
+                let p = String(after[..<close]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !p.isEmpty { paths.append(p) }
+                rest = after[after.index(after: close)...]
+            }
+            let body = String(text[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return (body, paths)
+        }
+        var body = text
+        while let r = body.range(of: "[图片 ") {
+            guard let close = body[r.lowerBound...].firstIndex(of: "]") else { break }
+            var head = String(body[..<r.lowerBound])
+            if head.hasSuffix(" ") { head.removeLast() }
+            body = head + String(body[close...].dropFirst())
+        }
+        return (body.trimmingCharacters(in: .whitespacesAndNewlines), images)
+    }
+}
+
 public struct AttachmentPayload: Sendable, Equatable {
     public var display: String
     public var prompt: String

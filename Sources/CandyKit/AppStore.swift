@@ -751,7 +751,8 @@ public final class AppStore: ObservableObject {
         // A new turn appends to the session file: stop any older-history
         // paging so offsets from the end stay valid.
         _ = bumpHistoryGen(state.current)
-        state.lines.append(Line(kind: .user, marker: "❯", text: payload.display))
+        let userMsg = UserMessageDisplay.split(payload.display, images: payload.images)
+        state.lines.append(Line(kind: .user, marker: "❯", text: userMsg.body, images: userMsg.images))
         state.lines.append(Line(kind: .assistant, marker: " ", text: ""))
         state.newest = state.lines.count - 2
         // Sending always jumps the transcript back to the bottom, even if the
@@ -1445,7 +1446,8 @@ public final class AppStore: ObservableObject {
             // belongs in the transcript rather than lingering as pending.
             if !rt.pendingSteers.isEmpty {
                 for st in rt.pendingSteers {
-                    rt.lines.append(Line(kind: .user, marker: "❯", text: st.display))
+                    let parsed = UserMessageDisplay.split(st.display, images: st.images)
+                    rt.lines.append(Line(kind: .user, marker: "❯", text: parsed.body, images: parsed.images))
                 }
                 rt.pendingSteers.removeAll()
             }

@@ -85,7 +85,8 @@ public enum Wire {
             let content = string(m["content"])
             guard !content.isEmpty else { continue }
             if role == "user" {
-                out.append(Line(kind: .user, marker: "❯", text: content))
+                let parsed = UserMessageDisplay.split(content)
+                out.append(Line(kind: .user, marker: "❯", text: parsed.body, images: parsed.images))
             } else if role == "assistant" {
                 out.append(Line(kind: .assistant, marker: " ", text: content))
                 out.append(Line(kind: .gap, marker: " ", text: ""))

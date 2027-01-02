@@ -170,9 +170,8 @@ struct ComposerView: View {
             return true
         }
         if let data = pngDataFromPasteboard(pb) {
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-paste", isDirectory: true)
+            let dir = URL(fileURLWithPath: TextUtil.attachmentsDir(), isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            prunePasteDirectory(dir)
             let url = dir.appendingPathComponent("clipboard-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(4)).png")
             if (try? data.write(to: url)) != nil {
                 store.addAttachment(path: url.path)
@@ -187,19 +186,6 @@ struct ComposerView: View {
             return true
         }
         return false
-    }
-
-    /// Pasted clipboard images are written under tmp/candy-paste and never
-    /// deleted by the system promptly; drop anything older than a day so the
-    /// directory cannot grow without bound.
-    private func prunePasteDirectory(_ dir: URL) {
-        let fm = FileManager.default
-        guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
-        let cutoff = Date().addingTimeInterval(-24 * 3600)
-        for u in items {
-            let date = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-            if date < cutoff { try? fm.removeItem(at: u) }
-        }
     }
 
     private func pngDataFromPasteboard(_ pb: NSPasteboard) -> Data? {

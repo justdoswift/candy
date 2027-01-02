@@ -21,14 +21,17 @@ public struct Line: Identifiable, Sendable, Equatable {
     public var duration: String?
     /// Draw a dim rule above this row (the final answer after progress/tools).
     public var dividerBefore: Bool
+    /// Local image files attached to a user message (rendered as thumbnails).
+    public var images: [String]
 
-    public init(id: UUID = UUID(), kind: LineKind, marker: String, text: String, duration: String? = nil, dividerBefore: Bool = false) {
+    public init(id: UUID = UUID(), kind: LineKind, marker: String, text: String, duration: String? = nil, dividerBefore: Bool = false, images: [String] = []) {
         self.id = id
         self.kind = kind
         self.marker = marker
         self.text = text
         self.duration = duration
         self.dividerBefore = dividerBefore
+        self.images = images
     }
 }
 

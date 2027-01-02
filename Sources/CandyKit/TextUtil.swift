@@ -146,6 +146,13 @@ public enum TextUtil {
         return ""
     }
 
+    /// Pasted clipboard images live next to the app data (not in tmp) so a
+    /// message's thumbnail keeps working after the temp directory is pruned.
+    public static func attachmentsDir(env: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        let base = projectsDir(env: env)
+        return base.isEmpty ? NSTemporaryDirectory() + "candy-attachments" : base + "/attachments"
+    }
+
     public static func projectsFile(env: [String: String] = ProcessInfo.processInfo.environment) -> String {
         let d = projectsDir(env: env)
         return d.isEmpty ? "" : d + "/projects.txt"
