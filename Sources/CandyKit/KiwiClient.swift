@@ -34,7 +34,7 @@ private final class SendBox: @unchecked Sendable {
     private let onLine: (@Sendable (String) -> Void)?
     /// Request id this box is waiting for; responses with other ids (steer
     /// acknowledgements) must not finish it.
-    private let expectedID: Int?
+    let expectedID: Int?
 
     init(expectedID: Int? = nil, onLine: (@Sendable (String) -> Void)? = nil) {
         self.expectedID = expectedID
@@ -79,8 +79,13 @@ private final class SendBox: @unchecked Sendable {
         if isFinal { done.signal() }
     }
 
+    /// timeout <= 0 means "wait until a response or EOF" (no deadline).
     func wait(timeout: TimeInterval) -> Bool {
-        done.wait(timeout: .now() + timeout) == .success
+        if timeout <= 0 {
+            done.wait()
+            return true
+        }
+        return done.wait(timeout: .now() + timeout) == .success
     }
 }
 
@@ -112,11 +117,20 @@ public final class KiwiClient: @unchecked Sendable {
     private let lock = NSLock()
     private let requestLock = NSLock()
     private let writeLock = NSLock()
+    /// Persistent lifecycle trace. Always on: an unexpected interruption must
+    /// leave evidence on disk (see KiwiTrace).
+    public let trace: KiwiTrace
+    /// Last protocol event type seen from kiwi, used to describe a stall.
+    private var lastEventType = ""
+    private var lastEventAt = Date()
+    private var stderrTail = ""
+    private var stderrPipe: Pipe?
 
     public init(binary: String, env: [String: String] = ProcessInfo.processInfo.environment, versionLabel: String? = nil) {
         self.binary = binary
         self.env = env
         self.versionLabel = versionLabel ?? KiwiClient.bundledVersion(binary: binary)
+        self.trace = KiwiTrace(dir: KiwiTrace.defaultDir(env: env))
     }
 
     /// Reads the version stamped next to the binary at build time
@@ -136,7 +150,7 @@ public final class KiwiClient: @unchecked Sendable {
 
     /// Terminates the process (used for short-lived control-plane clients).
     public func shutdown() {
-        terminateProcess()
+        terminateProcess(reason: "shutdown")
     }
 
     /// PID of the live kiwi process, if any.
@@ -184,11 +198,15 @@ public final class KiwiClient: @unchecked Sendable {
         let p = process
         lock.unlock()
         guard let p, p.isRunning else { return }
+        trace.emit("cancel_requested", ["kiwi_pid": Int(p.processIdentifier), "pending_id": currentBox?.expectedID ?? -1])
         p.terminate()
         // A kiwi stuck inside a long codemode script can ignore SIGTERM;
         // escalate so stop always takes effect promptly.
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.2) {
-            if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+            if p.isRunning {
+                self.trace.emit("terminate", ["kiwi_pid": Int(p.processIdentifier), "reason": "user_cancel_sigkill"])
+                kill(p.processIdentifier, SIGKILL)
+            }
         }
     }
 
@@ -202,7 +220,10 @@ public final class KiwiClient: @unchecked Sendable {
         p.environment = e
         p.standardOutput = Pipe()
         p.standardInput = Pipe()
-        p.standardError = FileHandle.nullDevice
+        // stderr used to go to /dev/null, which threw away panic/abort output
+        // from a dying kiwi. Keep it and mirror it into the trace.
+        let errP = Pipe()
+        p.standardError = errP
         return p
     }
 
@@ -243,6 +264,7 @@ public final class KiwiClient: @unchecked Sendable {
         readerBuffer = Data()
         lock.unlock()
         if let old, old.isRunning {
+            trace.emit("terminate", ["kiwi_pid": Int(old.processIdentifier), "reason": "respawn_new_cwd", "was_running": true, "sigkill": false])
             old.terminate()
             old.waitUntilExit()
         }
@@ -262,7 +284,26 @@ public final class KiwiClient: @unchecked Sendable {
             try p.run()
         } catch {
             outP.fileHandleForReading.readabilityHandler = nil
+            trace.emit("spawn_failed", ["binary": binary, "cwd": workdir, "error": String(describing: error)])
             return nil
+        }
+        if let errP = p.standardError as? Pipe {
+            lock.lock()
+            stderrPipe = errP
+            stderrTail = ""
+            lock.unlock()
+            errP.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let chunk = handle.availableData
+                if chunk.isEmpty { handle.readabilityHandler = nil; return }
+                guard let self else { return }
+                let text = String(decoding: chunk, as: UTF8.self)
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty { return }
+                self.lock.lock()
+                self.stderrTail = String((self.stderrTail + "\n" + trimmed).suffix(4000))
+                self.lock.unlock()
+                self.trace.emit("kiwi_stderr", ["text": String(trimmed.suffix(2000))])
+            }
         }
         lock.lock()
         process = p
@@ -273,7 +314,10 @@ public final class KiwiClient: @unchecked Sendable {
         readerClosed = false
         pendingOut.removeAll()
         steerIDs.removeAll()
+        lastEventType = ""
+        lastEventAt = Date()
         lock.unlock()
+        trace.emit("spawn", ["kiwi_pid": Int(p.processIdentifier), "binary": binary, "cwd": workdir, "version": versionLabel])
         return inP
     }
 
@@ -288,6 +332,15 @@ public final class KiwiClient: @unchecked Sendable {
         }
         lock.unlock()
         for line in out {
+            if let text = String(data: line, encoding: .utf8), let obj = Wire.parse(text) {
+                let ty = Wire.string(obj["type"])
+                if !ty.isEmpty {
+                    lock.lock()
+                    lastEventType = ty
+                    lastEventAt = Date()
+                    lock.unlock()
+                }
+            }
             // Steer acknowledgements are routed here, never into the active send.
             if let text = String(data: line, encoding: .utf8),
                text.contains("\"type\":\"response\""), let obj = Wire.parse(text) {
@@ -320,6 +373,10 @@ public final class KiwiClient: @unchecked Sendable {
     private func readerEOF() {
         lock.lock()
         let box = currentBox
+        let pendingID = box?.expectedID ?? -1
+        let lastTy = lastEventType
+        let tail = stderrTail
+        let exitedPid = process?.processIdentifier ?? -1
         currentBox = nil
         process = nil
         inPipe = nil
@@ -328,12 +385,14 @@ public final class KiwiClient: @unchecked Sendable {
         readerClosed = true
         steerIDs.removeAll()
         lock.unlock()
+        trace.emit("eof", ["kiwi_pid": Int(exitedPid), "pending_id": pendingID, "last_event": lastTy, "stderr_tail": String(tail.suffix(2000))])
         box?.feed(nil)
     }
 
-    private func terminateProcess() {
+    private func terminateProcess(reason: String = "unspecified") {
         lock.lock()
         let p = process
+        let pendingID = currentBox?.expectedID ?? -1
         process = nil
         inPipe = nil
         outPipe = nil
@@ -342,14 +401,19 @@ public final class KiwiClient: @unchecked Sendable {
         lock.unlock()
         guard let p else { return }
         let pid = p.processIdentifier
+        let wasRunning = p.isRunning
         if p.isRunning { p.terminate() }
         let deadline = Date().addingTimeInterval(1.5)
         while p.isRunning && Date() < deadline { usleep(50_000) }
+        var escalated = false
         if p.isRunning {
+            escalated = true
             kill(pid, SIGKILL)
             let hard = Date().addingTimeInterval(1.0)
             while p.isRunning && Date() < hard { usleep(20_000) }
         }
+        trace.emit("terminate", ["kiwi_pid": Int(pid), "reason": reason, "pending_id": pendingID,
+                                 "was_running": wasRunning, "sigkill": escalated])
         // Do not call waitUntilExit() here: it runs a nested run loop and can
         // block forever if the termination notification was already consumed
         // (observed hanging the test runner). Foundation reaps exited
@@ -360,12 +424,16 @@ public final class KiwiClient: @unchecked Sendable {
         // One request at a time on the shared process.
         requestLock.lock()
         defer { requestLock.unlock() }
+        let startedAt = Date()
+        let reqObj = Wire.parse(request)
+        let rid = reqObj.map { Wire.int($0["id"]) }
+        let method = reqObj.flatMap { $0["method"] as? String } ?? ""
         lock.lock()
         cancelFlag = false
         lock.unlock()
-        let rid = Wire.parse(request).map { Wire.int($0["id"]) }
         let box = SendBox(expectedID: rid, onLine: onLine)
         guard let inP = ensureProcess(workdir: workdir) else {
+            trace.emit("request_no_process", ["id": rid ?? 0, "method": method, "timeout_s": timeout])
             return []
         }
         lock.lock()
@@ -387,29 +455,54 @@ public final class KiwiClient: @unchecked Sendable {
             lock.lock()
             if currentBox === box { currentBox = nil }
             lock.unlock()
-            terminateProcess()
+            trace.emit("request_write_failed", ["id": rid ?? 0, "method": method, "error": String(describing: error)])
+            terminateProcess(reason: "write_failed")
             box.feed(nil)
             return box.drain()
         }
+        trace.emit("request_begin", ["id": rid ?? 0, "method": method, "timeout_s": timeout,
+                                     "chars": request.count, "workdir": workdir])
         let completed = box.wait(timeout: timeout)
-        if !completed {
-            lock.lock(); cancelFlag = true; lock.unlock()
-        }
         lock.lock()
         if currentBox === box { currentBox = nil }
-        let wasCancelled = cancelFlag
+        let userCancelled = cancelFlag
         let stillRunning = process?.isRunning ?? false
+        let lastTy = lastEventType
+        let lastAt = lastEventAt
         lock.unlock()
-        if wasCancelled || !stillRunning {
-            terminateProcess()
-        }
+        let elapsed = Date().timeIntervalSince(startedAt)
+        let stalledFor = Date().timeIntervalSince(lastAt)
         var collected = box.drain()
-        if wasCancelled {
+        if !completed {
+            // A deadline fired. This is NOT a user cancel: log it, say so to
+            // the caller with an explicit event, and never let it look like a
+            // normal stop.
+            trace.emit("request_timeout", ["id": rid ?? 0, "method": method, "timeout_s": timeout,
+                                           "elapsed_s": elapsed, "last_event": lastTy,
+                                           "since_last_event_s": stalledFor, "lines": collected.count])
+            terminateProcess(reason: "timeout")
+            let line = Wire.encode(["type": "timeout", "id": rid ?? 0, "seconds": Int(timeout), "last_event": lastTy])
+            collected.append(line)
+            onLine?(line)
+            trace.emit("request_end", ["id": rid ?? 0, "method": method, "outcome": "timeout",
+                                       "elapsed_s": elapsed, "lines": collected.count])
+            return collected
+        }
+        if userCancelled || !stillRunning {
+            terminateProcess(reason: userCancelled ? "user_cancel" : "process_gone")
+        }
+        if userCancelled {
             let line = "{\"type\":\"cancelled\"}"
             collected.append(line)
             // Streaming callers (AppStore) consume onLine only; make sure the
             // synthetic cancelled event reaches them as well.
             onLine?(line)
+            trace.emit("request_end", ["id": rid ?? 0, "method": method, "outcome": "cancelled",
+                                       "elapsed_s": elapsed, "lines": collected.count])
+        } else {
+            trace.emit("request_end", ["id": rid ?? 0, "method": method,
+                                       "outcome": stillRunning ? "response" : "eof",
+                                       "elapsed_s": elapsed, "lines": collected.count])
         }
         return collected
     }

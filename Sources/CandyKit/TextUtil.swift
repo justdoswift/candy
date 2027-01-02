@@ -109,6 +109,8 @@ public enum TextUtil {
         if hasSub(raw, "HTTP 5") { return "模型服务暂时不可用" }
         if hasSub(raw, "transport") { return "无法连接到模型服务" }
         if hasSub(raw, "finish_reason") { return "流式响应中断" }
+        if hasSub(raw, "等待超过") { return "运行被中断" }
+        if hasSub(raw, "连接中断") { return "连接中断" }
         return "请求失败"
     }
 
@@ -120,6 +122,9 @@ public enum TextUtil {
         if hasSub(raw, "HTTP 5") { return "服务端暂时出错，稍后重新发送上一条消息。" }
         if hasSub(raw, "transport") { return "检查 KIWI_BASE_URL 与网络后重试。" }
         if hasSub(raw, "finish_reason") { return "重新发送上一条消息即可继续。" }
+        if hasSub(raw, "等待超过") || hasSub(raw, "连接中断") {
+            return "原因已写入 Candy 的 logs/kiwi-trace-*.jsonl，重新发送上一条消息即可继续。"
+        }
         return "检查 KIWI_BASE_URL 与 KIWI_API_KEY 后重试。"
     }
 

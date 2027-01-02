@@ -1180,7 +1180,12 @@ public final class AppStore: ObservableObject {
                 for raw in lines { self.handleSessionLine(raw, session: sid, kind: kind) }
             }
         }
-        let collected = await c.sendStreaming(request) { raw in
+        // Agent runs can legitimately take hours (one session.send covers the
+        // whole turn loop). A wall-clock deadline here used to kill kiwi at 30
+        // minutes and surface it as a silent "stopped". Only loads get a
+        // deadline; sends wait until a response, EOF or a user stop.
+        let deadline: TimeInterval = kind == .send ? 0 : 1800
+        let collected = await c.sendStreaming(request, timeout: deadline) { raw in
             buffer.append(raw)
         }
         flusher.cancel()
@@ -1191,13 +1196,19 @@ public final class AppStore: ObservableObject {
         let rid = Wire.parse(request).map { Wire.int($0["id"]) } ?? 0
         var gotFinal = false
         var wasCancelled = false
+        var wasTimeout = false
         for raw in collected {
             if raw.contains("\"type\":\"cancelled\"") { wasCancelled = true }
+            if raw.contains("\"type\":\"timeout\"") { wasTimeout = true }
             if let obj = Wire.parse(raw), Wire.string(obj["type"]) == "response", Wire.int(obj["id"]) == rid {
                 gotFinal = true
             }
         }
-        if gotFinal || wasCancelled { return }
+        if gotFinal || wasCancelled || wasTimeout { return }
+        // Unexpected end (EOF / process gone): leave a trace of what we were
+        // waiting for so a later post-mortem can explain the interruption.
+        c.trace.emit("run_interrupted", ["session": sid, "kind": kind == .load ? "load" : "send",
+                                         "request_id": rid, "lines": collected.count])
         if kind == .load {
             if attempt < 1 {
                 let c2 = sessionClient(sid)
@@ -1349,6 +1360,19 @@ public final class AppStore: ObservableObject {
         guard let obj = Wire.parse(raw) else { return }
         let ty = Wire.string(obj["type"])
         var rt = state.runtimes[sid] ?? SessionRuntime()
+        if ty == "timeout" {
+            let secs = Wire.int(obj["seconds"])
+            let last = Wire.string(obj["last_event"])
+            rt.running = false
+            rt.status = .error
+            rt.activity = ""
+            rt.runStartedAt = nil
+            rt.pending = .none
+            rt.stopRequested = false
+            EventReducer.pushError(&rt, "等待超过 \(secs) 秒被中断" + (last.isEmpty ? "" : "（最后事件 \(last)）") + "，已记录日志")
+            state.runtimes[sid] = rt
+            return
+        }
         if ty == "cancelled" {
             rt.running = false
             rt.status = .stopped
