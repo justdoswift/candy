@@ -1191,6 +1191,14 @@ public final class AppStore: ObservableObject {
         if reused == nil { c.shutdown() }
     }
 
+    /// True while a streaming send should hold its events back: the user has
+    /// scrolled up in the session on screen, so each delta's transcript
+    /// relayout would fight the scroll. The buffer is flushed on the next tick
+    /// after they return to the bottom, and unconditionally when the run ends.
+    private func holdsStreamWhileScrolled(session sid: String, kind: Pending) -> Bool {
+        kind == .send && state.current == sid && !state.autoScroll
+    }
+
     /// A session run on its own kiwi process, so runs in different sessions
     /// stream in parallel.
     private func runSession(_ request: String, session sid: String, client c: KiwiClient, kind: Pending = .send, attempt: Int = 0) async {
@@ -1198,8 +1206,13 @@ public final class AppStore: ObservableObject {
         let flusher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 33_000_000)
-                let lines = buffer.drain()
                 guard let self else { return }
+                // While the user reads scrolled-up history of the session on
+                // screen, keep events in the buffer: applying them relayouts
+                // the whole transcript. Everything is flushed as soon as they
+                // scroll back to the bottom (next tick) or the run ends.
+                if self.holdsStreamWhileScrolled(session: sid, kind: kind) { continue }
+                let lines = buffer.drain()
                 for raw in lines { self.handleSessionLine(raw, session: sid, kind: kind) }
             }
         }

@@ -569,6 +569,10 @@ struct MarkdownTextView: View {
     var streaming: Bool = false
     /// Warm highlight behind a freshly arrived message; hugs the text bounds.
     var highlight: Bool = false
+    /// True while the user is reading scrolled-up history: stop the typewriter
+    /// animation (it re-slices and re-lays out the text every 33ms) and show
+    /// the whole message; new deltas resume revealing from here.
+    var revealPaused: Bool = false
     @State private var revealed: Int = Int.max
     @State private var revealTask: Task<Void, Never>?
 
@@ -576,7 +580,7 @@ struct MarkdownTextView: View {
         let prepared = MarkdownRenderer.preparedCached(text)
         let segments = prepared.segments
         let total = prepared.total
-        let visibleCount = SnapshotContext.isRendering ? total : min(max(0, revealed), total)
+        let visibleCount = (SnapshotContext.isRendering || revealPaused) ? total : min(max(0, revealed), total)
         Group {
             if segments.count == 1, case .text(let full) = segments[0] {
                 if visibleCount >= total { Text(full) } else { Text(slice(full, visibleCount)) }
@@ -620,8 +624,21 @@ struct MarkdownTextView: View {
                 startReveal()
             }
         }
+        .onChange(of: revealPaused) { _, paused in
+            if paused {
+                revealTask?.cancel()
+                revealTask = nil
+                revealed = MarkdownRenderer.preparedCached(text).total
+            } else if streaming || revealed != Int.max {
+                startReveal()
+            }
+        }
         .onChange(of: text) { _, _ in
             // New deltas arrived: keep revealing toward the new length.
+            if revealPaused {
+                revealed = MarkdownRenderer.preparedCached(text).total
+                return
+            }
             if streaming || revealed != Int.max {
                 startReveal()
             }
@@ -679,6 +696,11 @@ struct MarkdownTextView: View {
     private func startReveal() {
         revealTask?.cancel()
         let target = MarkdownRenderer.preparedCached(text).total
+        if revealPaused {
+            revealed = target
+            revealTask = nil
+            return
+        }
         if revealed == Int.max || revealed > target { revealed = 0 }
         revealTask = Task { @MainActor in
             var guardCount = 0

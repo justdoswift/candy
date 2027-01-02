@@ -36,7 +36,7 @@ struct TranscriptView: View {
                 // will stream in; rendering it would leave a blank block
                 // between the user's message and the loading dots.
                 if !(ln.kind == .assistant && ln.text.isEmpty) {
-                    LineRowView(line: ln, prevKind: Self.previousKind(in: lines, before: idx), idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.renderToken)
+                    LineRowView(line: ln, prevKind: Self.previousKind(in: lines, before: idx), idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, revealPaused: !store.state.autoScroll, themeID: themes.renderToken)
                         .equatable()
                 }
             }
@@ -221,12 +221,15 @@ struct LineRowView: View, Equatable {
     let idx: Int
     let fresh: Bool
     var streaming: Bool = false
+    /// User is reading scrolled-up history: pause the streaming typewriter.
+    var revealPaused: Bool = false
     var themeID: String = ""
     @State private var highlight: Bool = true
 
     nonisolated static func == (lhs: LineRowView, rhs: LineRowView) -> Bool {
         lhs.line == rhs.line && lhs.prevKind == rhs.prevKind && lhs.idx == rhs.idx
             && lhs.fresh == rhs.fresh && lhs.streaming == rhs.streaming
+            && lhs.revealPaused == rhs.revealPaused
             && lhs.themeID == rhs.themeID
     }
 
@@ -372,7 +375,7 @@ struct LineRowView: View, Equatable {
 
     @ViewBuilder private var content: some View {
         if line.kind == .assistant {
-            MarkdownTextView(text: line.text, themeID: themeID, streaming: streaming, highlight: fresh && highlight)
+            MarkdownTextView(text: line.text, themeID: themeID, streaming: streaming, highlight: fresh && highlight, revealPaused: revealPaused)
         } else if line.kind == .tool || line.kind == .toolActive {
             // Sweet-style one-line tool summary (运行了 1 个命令，查看了 2 个文件 …).
             Text(line.text)

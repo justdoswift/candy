@@ -13,7 +13,7 @@ struct CandyApp: App {
             SnapshotRunner.run(to: args[i + 1])
             exit(0)
         }
-        if args.contains("--perf") {
+        if args.contains("--perf") || args.contains("--perf-archive") || args.contains("--stream-scroll") {
             PerfRunner.run()
             exit(0)
         }

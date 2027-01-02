@@ -294,9 +294,10 @@ final class ThemeController: ObservableObject {
         save()
     }
 
-    /// Identity of the rendered look: theme + auto-highlight rule. Row views
-    /// compare this to decide whether a cached row must be redrawn.
-    var renderToken: String { current.id + (autoHighlight ? "+ah1" : "") }
+    /// Identity of the rendered look: theme + auto-highlight rule + reading
+    /// size. Row views compare this to decide whether a cached row must be
+    /// redrawn, so a font-size change has to be part of the token.
+    var renderToken: String { current.id + (autoHighlight ? "+ah1" : "") + "+s\(Int(fontSize))" }
 
     static func loadSavedAutoHighlight(env: [String: String]) -> Bool? {
         let file = settingsFile(env: env)

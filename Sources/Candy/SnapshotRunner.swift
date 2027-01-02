@@ -340,6 +340,7 @@ Markdown 图片语法：
             themeID = CommandLine.arguments[ti + 1]
         }
         let themes = ThemeController(env: ["CANDY_HOME": "/tmp/candy-snapshot-none"], overrideID: themeID)
+        if let fs = argValue("--font-size") { themes.setFontSize(fs) }
         SnapshotContext.isRendering = true
         SnapshotContext.todoExpanded = scenario == "panelsexpanded"
         SnapshotContext.subagentExpanded = scenario == "panelsexpanded"

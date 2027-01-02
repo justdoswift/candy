@@ -2,6 +2,24 @@ import SwiftUI
 import Combine
 import CandyKit
 
+/// Transparent AppKit view that owns the cursor over the settings overlay, so
+/// cursor rects from selectable transcript text behind it cannot turn the
+/// pointer into an I-beam.
+private struct SettingsCursorArea: NSViewRepresentable {
+    final class CursorView: NSView {
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: .arrow)
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> NSView { CursorView() }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        nsView.window?.invalidateCursorRects(for: nsView)
+    }
+}
+
 /// Liquid Glass surface for a settings row/tab: regular glass with accent tint
 /// when selected, a quiet tinted fill on hover, nothing otherwise.
 struct SettingsItemSurface: ViewModifier {
@@ -116,6 +134,13 @@ struct SettingsOverlay: View, Equatable {
             .frame(width: 780, height: 580)
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .modifier(GlassSurface(radius: 22))
+        }
+        // The transcript underneath enables text selection, which installs
+        // I-beam cursor rects that bleed through this overlay. Keep the
+        // pointer an arrow while the settings window is up.
+        .overlay(SettingsCursorArea().allowsHitTesting(false))
+        .onContinuousHover { phase in
+            if case .active = phase { NSCursor.arrow.set() }
         }
     }
 
@@ -833,7 +858,10 @@ private struct ArchivePageView: View, Equatable {
                             .foregroundStyle(Theme.accent)
                             .padding(.horizontal, 11)
                             .frame(height: 24)
-                            .modifier(GlassPill(radius: 12))
+                            // A flat tint instead of interactive Liquid Glass:
+                            // one glass material per row made scrolling the
+                            // archive list re-composite dozens of blurs.
+                            .background(Capsule().fill(Theme.accent.opacity(0.12)))
                             .contentShape(Capsule())
                         Button("删除") { delete(row.id) }
                             .buttonStyle(.plain)
