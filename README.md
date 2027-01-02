@@ -1,6 +1,6 @@
 # Candy
 
-Sweetest / kiwi 的专用 macOS 桌面客户端，版本 **0.0.4**。原生 SwiftUI 界面：
+Sweetest / kiwi 的专用 macOS 桌面客户端，版本 **0.0.53**（以 `CandyVersion.version` 为准）。原生 SwiftUI 界面：
 左侧项目与会话边栏，右侧单画布等宽输出流与 Sweet 风格输入框。
 
 ## 集成 kiwi
@@ -16,7 +16,7 @@ Sweetest / kiwi 的专用 macOS 桌面客户端，版本 **0.0.4**。原生 Swif
 ```sh
 swift build                 # 调试构建
 swift test                  # 核心逻辑单元测试
-bash scripts/build-app.sh   # -> build/Candy.app (0.0.4)，内置 kiwi
+bash scripts/build-app.sh   # -> build/Candy.app (0.0.53)，内置 kiwi
 .build/debug/Candy --snapshot .shots/app.png   # 离屏渲染界面截图（假数据，不开窗）
 ```
 
