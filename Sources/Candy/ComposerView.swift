@@ -903,6 +903,9 @@ struct FileDropModifier: ViewModifier {
 /// codemode checklist tool has todos.
 struct TodoPanel: View {
     let todos: [TodoItem]
+    /// Header collapses the list to just "待办 1/3" so it stops taking space
+    /// above the composer; click the header again to expand.
+    @State private var collapsed = SnapshotContext.todoCollapsed
 
     private var done: Int { todos.filter { $0.status == "completed" }.count }
 
@@ -919,19 +922,32 @@ struct TodoPanel: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.muted)
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .rotationEffect(.degrees(collapsed ? -90 : 0))
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
             }
-            ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: icon(t.status))
-                        .font(.system(size: 11))
-                        .foregroundStyle(t.status == "pending" ? Theme.muted : Theme.accent)
-                        .frame(width: 14, alignment: .leading)
-                    Text(t.text)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(t.status == "completed" ? Theme.muted : (t.status == "in_progress" ? Theme.ink : Theme.ink2))
-                        .strikethrough(t.status == "completed", color: Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.easeOut(duration: 0.16)) { collapsed.toggle() }
+            }
+            .fastTooltip(collapsed ? "展开待办" : "最小化待办")
+            if !collapsed {
+                ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: icon(t.status))
+                            .font(.system(size: 11))
+                            .foregroundStyle(t.status == "pending" ? Theme.muted : Theme.accent)
+                            .frame(width: 14, alignment: .leading)
+                        Text(t.text)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(t.status == "completed" ? Theme.muted : (t.status == "in_progress" ? Theme.ink : Theme.ink2))
+                            .strikethrough(t.status == "completed", color: Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
                 }
             }
         }
@@ -956,50 +972,49 @@ struct BackgroundPanel: View {
     let jobs: [BackgroundJob]
 
     var body: some View {
-        // Re-read status files once a second so a job that finished while no
-        // event arrived (kiwi exited, wait_pid never called) still flips to
-        // done/failed instead of staying "运行中".
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
-            let shown = jobs.map { $0.reconciledWithStatusFile() }
-            let running = shown.filter { $0.state == "running" }.count
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "gearshape.2")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Theme.muted)
-                    Text("后台任务")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.ink2)
-                    Text(running > 0 ? "\(running) 运行中 · \(shown.count)" : "\(shown.count)")
+        // AppStore polls the jobs' status files every 0.5s (so a job that
+        // finished while no event arrived still flips to done/failed) and
+        // drops finished jobs after a short grace period, which closes this
+        // panel on its own once nothing is running.
+        let shown = jobs
+        let running = shown.filter { $0.state == "running" }.count
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "gearshape.2")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                Text("后台任务")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.ink2)
+                Text(running > 0 ? "\(running) 运行中 · \(shown.count)" : "\(shown.count)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 0)
+            }
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, j in
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Image(systemName: icon(j.state))
                         .font(.system(size: 11))
-                        .foregroundStyle(Theme.muted)
+                        .foregroundStyle(stateColor(j.state))
+                        .frame(width: 14, alignment: .leading)
+                    Text(label(j))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(j.state == "running" ? Theme.ink : Theme.ink2)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                     Spacer(minLength: 0)
-                }
-                ForEach(Array(shown.enumerated()), id: \.offset) { _, j in
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Image(systemName: icon(j.state))
+                    if let code = j.exitCode, j.state != "running" {
+                        Text(code == 0 ? "完成" : "退出 \(code)")
                             .font(.system(size: 11))
-                            .foregroundStyle(stateColor(j.state))
-                            .frame(width: 14, alignment: .leading)
-                        Text(label(j))
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(j.state == "running" ? Theme.ink : Theme.ink2)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer(minLength: 0)
-                        if let code = j.exitCode, j.state != "running" {
-                            Text(code == 0 ? "完成" : "退出 \(code)")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.muted)
-                        }
+                            .foregroundStyle(Theme.muted)
                     }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(GlassSurface(radius: 16))
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(GlassSurface(radius: 16))
     }
 
     private func icon(_ state: String) -> String {

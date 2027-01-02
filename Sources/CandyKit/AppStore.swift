@@ -202,6 +202,10 @@ public final class AppStore: ObservableObject {
     public var onUnreadChanged: ((Int) -> Void)?
     private var updatePollTask: Task<Void, Never>?
     private var lastUpdateCheckAt: Date?
+    /// When each finished background job was first seen finished, so the
+    /// panel can show 完成/退出码 briefly and then close itself.
+    private var backgroundFinishedAt: [String: Date] = [:]
+    private var backgroundReconcileTask: Task<Void, Never>?
 
     public init(client: KiwiClient, env: [String: String] = ProcessInfo.processInfo.environment, appVersion: String = "0.0.4") {
         self.client = client
@@ -1435,6 +1439,46 @@ public final class AppStore: ObservableObject {
             rt.newest = rt.lines.count - 1
         }
         state.runtimes[sid] = rt
+        if ty == "background.start" || ty == "background.update" {
+            startBackgroundReconcile()
+        }
+    }
+
+    /// Polls background jobs' status files (they are written by the job's
+    /// runner, so a completion event is not guaranteed to arrive) and drops
+    /// jobs that finished more than `grace` seconds ago. The panel closes
+    /// itself once no job is left.
+    public func reconcileBackgroundJobs(now: Date = Date(), grace: TimeInterval = 2.0) {
+        let snapshot = state.runtimes
+        var live: Set<String> = []
+        for (sid, rt) in snapshot where !rt.backgroundJobs.isEmpty {
+            let kept = BackgroundJobReconciler.step(jobs: rt.backgroundJobs, finishedAt: &backgroundFinishedAt, now: now, grace: grace)
+            for j in kept { live.insert(j.pid) }
+            if kept != rt.backgroundJobs {
+                var r = rt
+                r.backgroundJobs = kept
+                state.runtimes[sid] = r
+            }
+        }
+        // Forget timestamps of jobs that are gone (session switched/closed).
+        backgroundFinishedAt = backgroundFinishedAt.filter { live.contains($0.key) }
+    }
+
+    /// Starts the 0.5s reconcile loop when it is not already running.
+    private func startBackgroundReconcile() {
+        guard backgroundReconcileTask == nil else { return }
+        backgroundReconcileTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self else { return }
+                self.reconcileBackgroundJobs()
+                let hasJobs = self.state.runtimes.values.contains { !$0.backgroundJobs.isEmpty }
+                if !hasJobs {
+                    self.backgroundReconcileTask = nil
+                    return
+                }
+            }
+        }
     }
 
     /// Commits and pushes the working directory's changes (the header's 发布 button).

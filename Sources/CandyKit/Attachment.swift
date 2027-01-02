@@ -71,6 +71,39 @@ public struct BackgroundJob: Sendable, Equatable {
     }
 }
 
+/// Reconciles background jobs with their status files and drops jobs that
+/// finished more than `grace` seconds ago, so the panel closes itself once
+/// everything is done instead of listing finished jobs forever.
+public enum BackgroundJobReconciler {
+    /// - Parameters:
+    ///   - jobs: the session's current background jobs.
+    ///   - finishedAt: per-pid timestamp of when a job was first seen finished.
+    ///     Updated in place: stamped with `now` for newly finished jobs and
+    ///     cleared for jobs that are still running.
+    ///   - now: current time (injected so tests do not sleep).
+    ///   - grace: how long a finished job stays visible before being dropped.
+    /// - Returns: the jobs to keep, with status files applied.
+    public static func step(jobs: [BackgroundJob], finishedAt: inout [String: Date], now: Date, grace: TimeInterval) -> [BackgroundJob] {
+        var out: [BackgroundJob] = []
+        for raw in jobs {
+            let job = raw.reconciledWithStatusFile()
+            if job.state == "running" {
+                finishedAt.removeValue(forKey: job.pid)
+                out.append(job)
+                continue
+            }
+            let t = finishedAt[job.pid] ?? now
+            if now.timeIntervalSince(t) >= grace {
+                finishedAt.removeValue(forKey: job.pid)
+                continue
+            }
+            finishedAt[job.pid] = t
+            out.append(job)
+        }
+        return out
+    }
+}
+
 public struct AttachmentPayload: Sendable, Equatable {
     public var display: String
     public var prompt: String

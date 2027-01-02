@@ -75,9 +75,10 @@ final class DockBadge {
     static func set(_ n: Int) {
         // @MainActor: always called from the main actor.
         count = max(0, n)
-        // showsApplicationBadge defaults to NO for the application dock tile;
-        // set it first, then the label, then force a redraw.
-        NSApp.dockTile.showsApplicationBadge = count > 0
+        // Only badgeLabel is supported for the application dock tile:
+        // showsApplicationBadge is not implemented there on macOS 27 (it logs
+        // "not yet implemented for the NSApp dockTile"), and setting the label
+        // alone updates the badge.
         NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
         NSApp.dockTile.display()
     }

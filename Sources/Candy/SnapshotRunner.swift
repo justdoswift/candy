@@ -7,6 +7,8 @@ import CandyKit
 enum SnapshotContext {
     nonisolated(unsafe) static var isRendering = false
     nonisolated(unsafe) static var debugTooltip: (text: String, rect: CGRect)?
+    /// Start the todo panel collapsed (snapshot scenario "todocollapsed").
+    nonisolated(unsafe) static var todoCollapsed = false
 }
 
 enum SnapshotRunner {
@@ -170,7 +172,7 @@ enum SnapshotRunner {
                 Line(kind: .user, marker: "❯", text: "介绍一下这个项目"),
                 Line(kind: .assistant, marker: " ", text: "好的，Candy 是一个基于 SwiftUI 的桌面客户端。"),
             ]
-        case "attach":
+        case "attach", "todocollapsed":
             s.attachments = [Attachment.make(path: "/tmp/screenshot.png"), Attachment.make(path: "/tmp/notes.md")]
             s.todos = [
                 TodoItem(text: "读取现有实现", status: "completed"),
@@ -223,6 +225,7 @@ enum SnapshotRunner {
         }
         let themes = ThemeController(env: ["CANDY_HOME": "/tmp/candy-snapshot-none"], overrideID: themeID)
         SnapshotContext.isRendering = true
+        SnapshotContext.todoCollapsed = scenario == "todocollapsed"
         let view = RootView(store: store, themes: themes)
             .frame(width: width, height: height)
             .environment(\.colorScheme, themes.current.dark ? .dark : .light)
