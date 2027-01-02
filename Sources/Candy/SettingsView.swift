@@ -215,9 +215,11 @@ struct SettingsOverlay: View, Equatable {
                         fontSize: themes.fontSize,
                         followSystem: themes.followSystem,
                         systemDark: themes.systemDark,
+                        autoHighlight: themes.autoHighlight,
                         autocompact: model.snap.autocompact,
                         onFontSize: { themes.setFontSize($0) },
                         onFollow: { themes.setFollowSystem($0) },
+                        onAutoHighlight: { themes.setAutoHighlight($0) },
                         onAutocompact: { store.setAutocompact($0) }
                     )
                     .equatable()
@@ -586,14 +588,17 @@ private struct GeneralPageView: View, Equatable {
     let fontSize: CGFloat
     let followSystem: Bool
     let systemDark: Bool
+    let autoHighlight: Bool
     let autocompact: Int
     let onFontSize: (CGFloat) -> Void
     let onFollow: (Bool) -> Void
+    let onAutoHighlight: (Bool) -> Void
     let onAutocompact: (Int) -> Void
 
     nonisolated static func == (lhs: GeneralPageView, rhs: GeneralPageView) -> Bool {
         lhs.fontSize == rhs.fontSize && lhs.followSystem == rhs.followSystem
-            && lhs.systemDark == rhs.systemDark && lhs.autocompact == rhs.autocompact
+            && lhs.systemDark == rhs.systemDark && lhs.autoHighlight == rhs.autoHighlight
+            && lhs.autocompact == rhs.autocompact
     }
 
     var body: some View {
@@ -624,6 +629,30 @@ private struct GeneralPageView: View, Equatable {
                     }
                 }
                 group("外观") {
+                    row(
+                        title: "自动高亮",
+                        detail: autoHighlight
+                            ? "未加反引号的路径、文件名、版本号、命令与链接也会上色"
+                            : "只高亮用反引号标注的行内代码",
+                        control: AnyView(
+                            Button { onAutoHighlight(!autoHighlight) } label: {
+                                HStack(spacing: 6) {
+                                    Circle()
+                                        .fill(autoHighlight ? Theme.accent : Theme.muted.opacity(0.5))
+                                        .frame(width: 6, height: 6)
+                                    Text(autoHighlight ? "已开启" : "已关闭")
+                                        .font(.system(size: 12, weight: autoHighlight ? .medium : .regular))
+                                        .foregroundStyle(autoHighlight ? Theme.ink : Theme.ink2)
+                                }
+                                .padding(.horizontal, 11)
+                                .frame(height: 28)
+                                .contentShape(RoundedRectangle(cornerRadius: 14))
+                                .modifier(SettingsItemSurface(selected: autoHighlight, hovered: false, radius: 14))
+                            }
+                            .buttonStyle(.plain)
+                        )
+                    )
+                    Rectangle().fill(Theme.hair).frame(height: 1).padding(.vertical, 10)
                     row(
                         title: "跟随系统",
                         detail: followSystem ? "当前系统：\(systemDark ? "深色" : "浅色")，自动切换" : "自动跟随 macOS 浅色 / 深色外观",

@@ -36,7 +36,7 @@ struct TranscriptView: View {
                 // will stream in; rendering it would leave a blank block
                 // between the user's message and the loading dots.
                 if !(ln.kind == .assistant && ln.text.isEmpty) {
-                    LineRowView(line: ln, prevKind: Self.previousKind(in: lines, before: idx), idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.current.id)
+                    LineRowView(line: ln, prevKind: Self.previousKind(in: lines, before: idx), idx: idx, fresh: idx == store.state.newest && ln.kind != .meta && !ln.text.isEmpty, streaming: store.state.running && ln.kind == .assistant && idx == lastAssistant, themeID: themes.renderToken)
                         .equatable()
                 }
             }

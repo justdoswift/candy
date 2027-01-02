@@ -149,6 +149,8 @@ enum Theme {
     nonisolated(unsafe) static var cacheToken: String = "candy"
     /// Reading font size for assistant markdown (12–20, default 15).
     nonisolated(unsafe) static var readingSize: CGFloat = 15
+    /// Conservative auto highlight of code-like tokens written without backticks.
+    nonisolated(unsafe) static var autoHighlight: Bool = true
 
     static var isDark: Bool { current.isDark }
     static var ink: Color { current.ink }
@@ -177,7 +179,7 @@ enum Theme {
     static let sans = Font.system(size: 13)
 
     static func apply(_ theme: RexTheme) {
-        cacheToken = theme.id
+        cacheToken = theme.id + (autoHighlight ? "+ah1" : "")
         if theme.id == ThemeController.candyThemeID {
             current = .candy
         } else if theme.id == ThemeController.candyDarkThemeID {
@@ -195,6 +197,8 @@ final class ThemeController: ObservableObject {
 
     @Published private(set) var themeID: String
     @Published var fontSize: CGFloat
+    /// Conservative auto highlight of code-like tokens written without backticks.
+    @Published private(set) var autoHighlight: Bool
     /// Follow the macOS appearance and switch between Candy light/dark.
     @Published private(set) var followSystem: Bool
     @Published private(set) var systemDark: Bool
@@ -233,6 +237,10 @@ final class ThemeController: ObservableObject {
         self.followSystem = follow
         self.systemDark = sysDark
         let initial = follow ? (sysDark ? ThemeController.candyDarkTheme : ThemeController.candyTheme) : (catalog.first(where: { $0.id == id }) ?? catalog[0])
+        let savedAuto = overrideID == nil ? ThemeController.loadSavedAutoHighlight(env: env) : nil
+        let auto = savedAuto ?? true
+        self.autoHighlight = auto
+        Theme.autoHighlight = auto
         Theme.apply(initial)
         let savedSize = ThemeController.loadSavedFontSize(env: env) ?? 15
         self.fontSize = min(20, max(12, savedSize))
@@ -275,6 +283,27 @@ final class ThemeController: ObservableObject {
         fontSize = clamped
         Theme.readingSize = clamped
         save()
+    }
+
+    func setAutoHighlight(_ on: Bool) {
+        autoHighlight = on
+        Theme.autoHighlight = on
+        // Refresh the render cache token so markdown is re-rendered with the
+        // new rule (and the old palette is re-applied unchanged).
+        Theme.apply(current)
+        save()
+    }
+
+    /// Identity of the rendered look: theme + auto-highlight rule. Row views
+    /// compare this to decide whether a cached row must be redrawn.
+    var renderToken: String { current.id + (autoHighlight ? "+ah1" : "") }
+
+    static func loadSavedAutoHighlight(env: [String: String]) -> Bool? {
+        let file = settingsFile(env: env)
+        guard !file.isEmpty, let data = FileManager.default.contents(atPath: file),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let v = obj["autoHighlight"] as? Bool else { return nil }
+        return v
     }
 
     static func loadSavedFontSize(env: [String: String]) -> CGFloat? {
@@ -361,6 +390,7 @@ final class ThemeController: ObservableObject {
         obj["theme"] = themeID
         obj["fontSize"] = Double(fontSize)
         obj["followSystem"] = followSystem
+        obj["autoHighlight"] = autoHighlight
         if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: file), options: .atomic)
         }

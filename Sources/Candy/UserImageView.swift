@@ -11,8 +11,9 @@ enum UserImageCache {
     static func image(path: String, maxPixel: CGFloat) -> NSImage? {
         let key = "\(path)|\(Int(maxPixel))" as NSString
         if let hit = cache.object(forKey: key) { return hit }
-        guard FileManager.default.fileExists(atPath: path),
-              let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
+        let resolved = path.hasPrefix("~/") ? (path as NSString).expandingTildeInPath : path
+        guard FileManager.default.fileExists(atPath: resolved),
+              let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: resolved) as CFURL, nil) else { return nil }
         let opts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

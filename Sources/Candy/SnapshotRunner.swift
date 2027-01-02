@@ -201,6 +201,97 @@ enum SnapshotRunner {
                 BackgroundJob(pid: "82111", command: "swift test", state: "done", exitCode: 0),
             ]
             s.input = "看看这张图和这个文件"
+        case "autohl":
+            s.running = false
+            s.lines = [
+                Line(kind: .user, marker: "❯", text: "给我看看各种格式和高亮"),
+                Line(kind: .assistant, marker: " ", text: #"""
+# 一级标题 MarkdownView.swift
+
+## 二级标题 v0.0.57
+
+### 三级标题 `CandyKit`
+
+普通段落：**粗体**、*斜体*、***粗斜体***、[链接文字](https://example.com/docs)。
+
+#### 自动高亮（无反引号）
+
+路径：/Users/gepeng/Documents/coolweb/Candy 和 ~/Documents/coolweb/kiwi 以及 ./scripts/build-app.sh、../kiwi/build/kiwi、Sources/Candy/MarkdownView.swift、scripts/deploy-prod.sh、/Users/gepeng/博思/maven_resp。
+
+文件名：MarkdownView.swift、CHANGELOG.md、package.blood、settings.json、agent.blood。
+
+版本与哈希：0.0.57、v1.2.3、0.0.264-local.1、9df5d23、a1b2c3d4e5。
+
+命令：git commit -m "x"、git branch --show-current、go test ./...、blood build kiwi.main -o build/kiwi、kiwi serve --stdio、swift build -c release、xcrun notarytool submit a.zip --keychain-profile justwrite-notary、npm run build、docker ps -a、brew list、python3 script.py、curl https://example.com/x。
+
+快捷键：⌘K、⌥⌘I、Cmd+Shift+P、Ctrl+C。
+
+URL：https://github.com/justdoswift/candy/releases
+
+#### 反引号行内代码（各类颜色）
+
+`CandyKit`、`tax-invoice`、`_bak`、`MarkdownView.swift`、`/Users/gepeng/x`、`go test ./...`、`blood build kiwi.main -o build/kiwi`、`1.2.3`、`9df5d23`、`https://example.com`、`⌘K`。
+
+#### 不该被高亮的普通文字
+
+plain English words、2026 年、29 个仓库、JDK 8 + Maven、12/25、and/or、go to the store、make sure、版本迭代。
+
+#### 列表
+
+- 无序项一：路径 /Users/gepeng/Documents/coolweb/Candy
+  - 嵌套项：`inline code` 与 MarkdownView.swift
+- 无序项二：**粗体** + `go test ./...`
+
+1. 有序项一：0.0.57
+2. 有序项二：git push origin main
+3. 有序项三：普通文字
+
+> 引用块：看下 `InlineCodeHighlight.swift` 和 scripts/build-app.sh
+
+---
+
+| 类型 | 示例 | 说明 |
+|---|---|---|
+| 路径 | /Users/gepeng/x | 自动绿色 |
+| 文件名 | package.blood | 自动绿色 |
+| 版本 | 0.0.264-local.1 | 自动紫色 |
+| 命令 | kiwi serve --stdio | 自动青色 |
+
+```swift
+let app = CandyApp()
+```
+
+```json
+{"version": "0.0.57", "ok": true}
+```
+
+```
+没有语言标注的代码块
+```
+
+普通收尾段落：链接 https://example.com 和快捷键 ⌘K。
+"""#),
+            ]
+        case "imagepreview":
+            s.running = false
+            s.lines = [
+                Line(kind: .user, marker: "❯", text: "看下这张图", images: ["/tmp/candy-preview-demo.png"]),
+                Line(kind: .assistant, marker: " ", text: #"""
+图片预览测试：
+
+[Image: /tmp/candy-preview-demo.png]
+
+Markdown 图片语法：
+
+![样例](/tmp/candy-preview-demo.png)
+
+单独一行路径：
+
+/tmp/candy-preview-demo.png
+
+普通链接 https://example.com/x.png 保持文字。
+"""#),
+            ]
         default:
             break
         }

@@ -112,14 +112,47 @@ enum MarkdownRenderer {
             // fonts are both the system font, so splitting every CJK/Latin
             // boundary into separate runs only multiplied attribute runs and
             // made Text measurement (the scroll hot spot) far slower.
-            var piece = AttributedString(text)
             if isCode {
+                var piece = AttributedString(text)
                 piece.font = .system(size: max(11, size - 1.5), design: .monospaced)
                 piece.foregroundColor = CodeSyntax.inlineColor(text)
-            } else {
-                piece.font = ReadingFont.latin(size: size, weight: effWeight, italic: isItalic)
-                piece.foregroundColor = link != nil ? accent : color
+                out.append(piece)
+                continue
             }
+            let baseFont = ReadingFont.latin(size: size, weight: effWeight, italic: isItalic)
+            // Conservative auto highlight: colour code-like tokens that were
+            // written without backticks (paths, file names, versions, hashes,
+            // commands, shortcuts, URLs). Plain words/numbers stay body text.
+            if link == nil, Theme.autoHighlight {
+                let spans = InlineCodeClassifier.autoSpans(in: text)
+                if !spans.isEmpty {
+                    let ns = text as NSString
+                    var cursor = 0
+                    for sp in spans {
+                        if sp.location > cursor {
+                            var plain = AttributedString(ns.substring(with: NSRange(location: cursor, length: sp.location - cursor)))
+                            plain.font = baseFont
+                            plain.foregroundColor = color
+                            out.append(plain)
+                        }
+                        var piece = AttributedString(ns.substring(with: NSRange(location: sp.location, length: sp.length)))
+                        piece.font = baseFont
+                        piece.foregroundColor = CodeSyntax.inlineColor(sp.kind)
+                        out.append(piece)
+                        cursor = sp.location + sp.length
+                    }
+                    if cursor < ns.length {
+                        var plain = AttributedString(ns.substring(from: cursor))
+                        plain.font = baseFont
+                        plain.foregroundColor = color
+                        out.append(plain)
+                    }
+                    continue
+                }
+            }
+            var piece = AttributedString(text)
+            piece.font = baseFont
+            piece.foregroundColor = link != nil ? accent : color
             if let link { piece.link = link }
             out.append(piece)
         }
@@ -188,10 +221,12 @@ enum MarkdownRenderer {
     enum Segment {
         case text(AttributedString)
         case table(headers: [String], rows: [[String]])
+        case image(path: String)
 
         var charCount: Int {
             switch self {
             case .text(let a): return a.characters.count
+            case .image: return 1
             case .table(let h, let r):
                 var n = h.reduce(0) { $0 + $1.count }
                 for row in r { n += row.reduce(0) { $0 + $1.count } }
@@ -256,6 +291,22 @@ enum MarkdownRenderer {
             if case .table(let headers, let rows) = b {
                 flush()
                 out.append(.table(headers: headers, rows: rows))
+            } else if case .paragraph(let t) = b,
+                      MarkdownImageRef.split(t).contains(where: {
+                          if case .image = $0 { return true } else { return false }
+                      }) {
+                // Paragraph with local image references: emit thumbnails in
+                // place, keeping surrounding text as normal markdown.
+                flush()
+                for piece in MarkdownImageRef.split(t) {
+                    switch piece {
+                    case .image(let path):
+                        out.append(.image(path: path))
+                    case .text(let s):
+                        let a = trimTrailingNewlines(renderBlocks([.paragraph(s)]))
+                        if a.characters.count > 0 { out.append(.text(a)) }
+                    }
+                }
             } else {
                 textBlocks.append(b)
             }
@@ -343,46 +394,20 @@ enum CodeSyntax {
 
     /// Semantic color for inline code, following Sweet TUI's One Dark rules:
     /// plain identifiers orange, paths green, commands/shortcuts cyan,
-    /// versions/hashes purple, URLs link blue.
-    enum InlineKind { case plain, path, command, version, link }
-
-    private static let inlineFileExt: Set<String> = ["go", "md", "json", "jsonl", "yaml", "yml", "toml", "txt", "sh", "bash", "zsh", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "css", "html", "rs", "java", "kt", "swift", "rb", "php", "sql", "xml", "png", "jpg", "jpeg", "gif", "svg", "pdf", "lock", "log", "ini", "cfg", "conf", "env", "mod", "sum"]
-
-    private static let inlineCommandPrefixes: [String] = ["go ", "git ", "gh ", "npm ", "pnpm ", "yarn ", "bun ", "node ", "python", "pip ", "make ", "cargo ", "docker ", "kubectl ", "brew ", "ls ", "cat ", "cd ", "cp ", "mv ", "rm ", "mkdir ", "grep ", "rg ", "sed ", "awk ", "curl ", "wget ", "ssh ", "scp ", "tar ", "zip ", "unzip ", "open ", "defaults ", "plutil ", "codesign ", "xcrun ", "spctl ", "hdiutil ", "swift ", "xcodebuild ", "gofmt ", "sh ", "bash ", "zsh ", "env ", "sudo ", "chmod ", "kill ", "ps ", "lsof ", "df ", "du ", "scripts/"]
+    /// versions/hashes purple, URLs link blue. The taxonomy lives in CandyKit
+    /// (`InlineCodeClassifier`) so the auto-highlight scanner and tests share it.
+    typealias InlineKind = InlineCodeKind
 
     static func inlineKind(_ raw: String) -> InlineKind {
-        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.isEmpty { return .plain }
-        if s.hasPrefix("http://") || s.hasPrefix("https://") || s.hasPrefix("ftp://") { return .link }
-        // Version like v1.2 / 0.0.5 or a git hash.
-        let versionLike = s.range(of: #"^v?\d+\.\d+(\.\d+)?([-+][0-9A-Za-z.-]+)?$"#, options: .regularExpression) != nil
-        if versionLike { return .version }
-        let hexHash = s.range(of: #"^[0-9a-fA-F]{7,40}$"#, options: .regularExpression) != nil
-            && s.rangeOfCharacter(from: CharacterSet(charactersIn: "abcdefABCDEF")) != nil
-        if hexHash { return .version }
-        if s.hasPrefix("⌘") || s.hasPrefix("⌥") || s.hasPrefix("⇧") || s.hasPrefix("⌃") { return .command }
-        for mod in ["Ctrl+", "Cmd+", "Command+", "Alt+", "Option+", "Shift+", "Meta+"] where s.hasPrefix(mod) { return .command }
-        // Paths: slash-prefixed, relative, or a bare ascii path / file name with an extension.
-        if s.contains("/"), !s.contains("\n"), !s.contains("\t") {
-            if s.hasPrefix("/") || s.hasPrefix("./") || s.hasPrefix("../") || s.hasPrefix("~/") {
-                let trimmed = s.drop { $0 == "." || $0 == "~" || $0 == "/" }
-                if let f = trimmed.first, f.isASCII, f != " " { return .path }
-            }
-            if !s.contains(" ") && !s.hasPrefix("/") && !s.hasSuffix("/") {
-                let ascii = s.unicodeScalars.allSatisfy { $0.value < 128 && $0.value > 32 }
-                if ascii && s.contains(where: { $0.isLetter }) { return .path }
-            }
-        }
-        let ext = (s as NSString).pathExtension.lowercased()
-        if !ext.isEmpty && inlineFileExt.contains(ext) { return .path }
-        if s.contains(" ") || s.contains("\t") {
-            for prefix in inlineCommandPrefixes where s.hasPrefix(prefix) { return .command }
-        }
-        return .plain
+        InlineCodeClassifier.kind(of: raw)
     }
 
     static func inlineColor(_ code: String) -> Color {
-        switch inlineKind(code) {
+        inlineColor(inlineKind(code))
+    }
+
+    static func inlineColor(_ kind: InlineCodeKind) -> Color {
+        switch kind {
         case .plain:
             return Theme.isDark ? Color(hex: 0xD19A66) : Color(hex: 0xA15A0A)
         case .path:
@@ -616,6 +641,11 @@ struct MarkdownTextView: View {
         case .table(let headers, let rows):
             MarkdownTableView(headers: headers, rows: rows, themeID: themeID)
                 .padding(.vertical, 32)
+        case .image(let path):
+            if visible < 0 || visible >= 1 {
+                UserImageThumbnail(path: path)
+                    .padding(.vertical, 8)
+            }
         }
     }
 
