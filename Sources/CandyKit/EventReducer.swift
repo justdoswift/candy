@@ -38,10 +38,21 @@ public enum EventReducer {
         case "tool.start":
             let name = Wire.string(object["name"])
             let depth = Wire.int(object["depth"])
-            if depth == 0 && !name.isEmpty { s.toolName = name }
+            if depth == 0 {
+                if !name.isEmpty { s.toolName = name }
+                s.nestedTool = ""
+                s.nestedRunning = 0
+            }
             s.toolCounts.running += 1
             s.runHadTools = true
             s.newAssistantLine = true
+        case "tool.nested.start":
+            // A tools.* call inside codemode, reported live by kiwi's bridge.
+            s.nestedRunning += 1
+            s.nestedTool = Wire.string(object["tool"])
+        case "tool.nested.end":
+            s.nestedRunning = max(0, s.nestedRunning - 1)
+            if s.nestedRunning == 0 { s.nestedTool = "" }
         case "tool.end":
             let ok = Wire.bool(object["ok"], fallback: true)
             s.toolCounts.running = max(0, s.toolCounts.running - 1)
@@ -65,7 +76,11 @@ public enum EventReducer {
             } else {
                 bumpTool(&s.toolCounts, Wire.string(object["name"]))
             }
-            if s.toolCounts.running == 0 { s.toolName = "" }
+            if s.toolCounts.running == 0 {
+                s.toolName = ""
+                s.nestedTool = ""
+                s.nestedRunning = 0
+            }
             s.runHadTools = true
             s.newAssistantLine = true
             let err = Wire.string(object["error"])

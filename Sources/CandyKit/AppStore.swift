@@ -1396,11 +1396,24 @@ public final class AppStore: ObservableObject {
             rt.activity = "正在回答"
         case "tool.start":
             let name = rt.toolName
+            rt.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name == "subagent" ? "子代理" : name)"
+        case "tool.nested.start":
+            // kiwi's tool bridge reports each tools.* call inside codemode as it starts.
+            let name = rt.nestedTool
             rt.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name)"
+        case "tool.nested.end":
+            if rt.nestedRunning > 0, !rt.nestedTool.isEmpty {
+                rt.activity = "正在运行 \(rt.nestedTool)"
+            } else if rt.toolCounts.running > 0 {
+                let name = rt.toolName
+                rt.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name == "subagent" ? "子代理" : name)"
+            } else {
+                rt.activity = "正在思考下一步"
+            }
         case "tool.end":
             if rt.toolCounts.running > 0 {
                 let name = rt.toolName
-                rt.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name)"
+                rt.activity = name.isEmpty ? "正在运行工具" : "正在运行 \(name == "subagent" ? "子代理" : name)"
             } else {
                 rt.activity = "正在思考下一步"
             }

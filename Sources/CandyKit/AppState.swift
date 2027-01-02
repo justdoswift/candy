@@ -64,6 +64,11 @@ public struct SessionRuntime: Sendable, Equatable {
     public var thinkOther: Int = 0
     /// Name of the currently running top-level tool (for the status label).
     public var toolName: String = ""
+    /// Name of the innermost tools.* call running inside a codemode script,
+    /// reported live by kiwi's tool bridge ("" when none is running).
+    public var nestedTool: String = ""
+    /// How many nested tools.* calls are in flight right now.
+    public var nestedRunning: Int = 0
     /// Per-turn tool tally (drives the running-tool status label).
     public var toolCounts: ToolCounts = ToolCounts()
     /// True when the current run invoked any tool (decides the final-answer divider).

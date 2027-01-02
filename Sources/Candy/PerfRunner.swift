@@ -122,6 +122,13 @@ enum PerfRunner {
         _ = pass("stream-append") {
             store.state.lines.append(Line(kind: .assistant, marker: " ", text: stream))
         }
+        // Realistic streaming: small text chunks appended to the last reply.
+        if let lastAssistant = store.state.lines.lastIndex(where: { $0.kind == .assistant }) {
+            let chunk = "这是一段流式输出的内容，"
+            _ = pass("stream-delta") {
+                store.state.lines[lastAssistant].text += chunk
+            }
+        }
         if hold > 0 {
             // Keep the process alive for external sampling.
             let end = Date().addingTimeInterval(Double(hold))

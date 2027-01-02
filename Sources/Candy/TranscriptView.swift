@@ -76,7 +76,12 @@ struct TranscriptView: View {
                 // VStack the stack asks for the full height and every row is
                 // built at once (opening a long session stalled ~90ms).
                 ZStack(alignment: .topLeading) {
-                    LazyVStack(alignment: .leading, spacing: 2) {
+                    // A plain VStack (not Lazy): the transcript is paged, so only the
+                    // loaded window is ever laid out, and every row has its exact height
+                    // up front. LazyVStack estimated the heights of off-screen rows and
+                    // corrected them while scrolling up, which shifted the visible text
+                    // by tens to hundreds of points each time an older row materialized.
+                    VStack(alignment: .leading, spacing: 2) {
                         rows
                         // Bottom padding inside the lazy content, then the scroll
                         // anchor at the very end so scrolling to bottom clears

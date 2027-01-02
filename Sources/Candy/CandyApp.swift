@@ -17,6 +17,10 @@ struct CandyApp: App {
             PerfRunner.run()
             exit(0)
         }
+        if args.contains("--scrollprobe") {
+            ScrollProbe.run()
+            exit(0)
+        }
         if args.contains("--sendprobe") {
             SendProbe.run()
             exit(0)
