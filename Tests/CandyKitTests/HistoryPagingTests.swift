@@ -98,4 +98,68 @@ final class HistoryPagingTests: XCTestCase {
         XCTAssertEqual(compact[99], "a49")
         XCTAssertEqual(store.state.pending, .none)
     }
+
+    func testCompactedSessionShowsOnlyMarkerAndPostCompactionMessages() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-compact-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stub = dir.appendingPathComponent("stub-kiwi-compact")
+        let py = [
+            "import sys, json",
+            "print(json.dumps({'type':'ready','version':'0.0.29'}), flush=True)",
+            "MSGS = []",
+            "for i in range(40):",
+            "    MSGS.append({'role':'user','content':'old-u%d' % i})",
+            "    MSGS.append({'role':'assistant','content':'old-a%d' % i})",
+            "MSGS.append({'role':'hint','content':'上下文已压缩'})",
+            "MSGS.append({'role':'user','content':'new-u'})",
+            "MSGS.append({'role':'assistant','content':'new-a'})",
+            "def handle(req):",
+            "    mid = req.get('id', 0)",
+            "    m = req.get('method', '')",
+            "    if m == 'session.page':",
+            "        off = int(req.get('offset', 0)); lim = int(req.get('limit', 40))",
+            "        total = len(MSGS)",
+            "        end = max(0, total - off); start = max(0, end - lim)",
+            "        page = MSGS[start:end]",
+            "        print(json.dumps({'type':'response','id':mid,'ok':True,'result':{'lines':page,'count':len(page),'total':total,'offset':off}}), flush=True)",
+            "    elif m == 'session.list':",
+            "        print(json.dumps({'type':'response','id':mid,'ok':True,'result':[{'id':'s1','messages':84,'title':'P'}]}), flush=True)",
+            "    else:",
+            "        print(json.dumps({'type':'response','id':mid,'ok':True,'result':''}), flush=True)",
+            "for line in sys.stdin:",
+            "    line = line.strip()",
+            "    if not line: continue",
+            "    handle(json.loads(line))",
+        ].joined(separator: "\n")
+        try ("#!/usr/bin/env python3\n" + py).write(to: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        let client = KiwiClient(binary: stub.path, env: ProcessInfo.processInfo.environment)
+        let store = AppStore(client: client, env: ["CANDY_HOME": dir.path])
+        store.state.projects = [ProjectRow(name: "P", path: dir.path)]
+        store.state.activeProject = dir.path
+        store.state.sessions = [SessionRow(id: "s1", title: "P", messages: 84)]
+        store.state.sessionMeta = ["s1": SessionMeta(project: dir.path, place: .active)]
+        store.state.current = "s0"
+        store.open("s1")
+        var sawTail = false
+        for _ in 0..<40 {
+            let texts = store.state.lines.map(\.text)
+            if texts.contains("new-a") { sawTail = true; break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(sawTail, "tail page not shown; lines=\(store.state.lines.map(\.text).suffix(5))")
+        // Older pages must never resurrect archived pre-compaction messages.
+        for _ in 0..<6 {
+            store.loadOlderHistory()
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        let texts = store.state.lines.map(\.text)
+        XCTAssertTrue(texts.contains("new-u"))
+        XCTAssertTrue(texts.contains("new-a"))
+        XCTAssertFalse(texts.contains { $0.hasPrefix("old-") }, "pre-compaction history leaked: \(texts.prefix(4))")
+        XCTAssertEqual(texts.filter { $0.contains("上下文已压缩") }.count, 1)
+        XCTAssertFalse(store.state.historyHasMore)
+        client.cancel()
+    }
 }

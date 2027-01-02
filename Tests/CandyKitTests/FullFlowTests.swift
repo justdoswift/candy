@@ -426,9 +426,10 @@ http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
         XCTAssertTrue(done, "autocompact did not trigger; lines=\(h.store.state.lines.map { "\($0.kind):\($0.text)" })")
         // The model-facing summary must not be dumped into the transcript.
         XCTAssertFalse(h.store.state.lines.contains { $0.text.contains("摘要：") })
-        // Compaction must not erase the visible transcript: earlier messages
-        // stay above the compression marker.
-        XCTAssertTrue(h.store.state.lines.contains { $0.kind == .user && $0.text.contains("你好") })
+        // Compaction folds the visible transcript into the one-line marker,
+        // matching what reopening the session shows.
+        XCTAssertEqual(h.store.state.lines.count, 1, "lines=\(h.store.state.lines.map(\.text))")
+        XCTAssertFalse(h.store.state.lines.contains { $0.kind == .user && $0.text.contains("你好") })
     }
 
     @MainActor
