@@ -115,16 +115,7 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
 """#
 
-    static func kiwiBinary() -> String? {
-        let candidates = [
-            ProcessInfo.processInfo.environment["KIWI_TEST_BIN"],
-            "/Users/gepeng/Documents/coolweb/kiwi/build/kiwi",
-            NSHomeDirectory() + "/.local/bin/kiwi",
-            "/Applications/Candy.app/Contents/Resources/bin/kiwi",
-        ].compactMap { $0 }
-        for c in candidates where FileManager.default.isExecutableFile(atPath: c) { return c }
-        return nil
-    }
+    static func kiwiBinary() -> String? { KiwiTestBinary.find() }
 
     static func freePort() -> Int {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -486,7 +477,7 @@ http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
         h.store.newSession()
         let made = await waitUntil(8) { !h.store.state.current.isEmpty && h.store.state.current != sidA }
         XCTAssertTrue(made, "second session not created")
-        let finished = await waitUntil(20) { !h.store.state.isRunning(sidA) && h.store.state.lines.count >= 0 }
+        let finished = await waitUntil(20) { !h.store.state.isRunning(sidA) }
         XCTAssertTrue(finished)
         let unread = await waitUntil(5) { h.store.state.unread.contains(sidA) }
         XCTAssertTrue(unread, "unread=\(h.store.state.unread) sidA=\(sidA) cur=\(h.store.state.current)")

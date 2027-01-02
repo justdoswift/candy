@@ -907,10 +907,6 @@ final class ActivityLineModel: ObservableObject {
     }
 }
 
-enum CandyVersion {
-    static let version = "0.0.53"
-}
-
 /// Formats the frozen running status line above the input box (12px, left-aligned):
 /// 正在等待模型响应 · 3秒 / 正在思考 · 12秒 · 1,234 词元 / 正在运行 codemode · 1秒.
 enum RunningStatusText {
@@ -1016,6 +1012,9 @@ struct TodoPanel: View {
 /// shown above the composer like the background jobs.
 struct SubagentPanel: View {
     let runs: [SubagentRun]
+    /// Same collapse affordance as the todo panel; starts minimized so the
+    /// panel is one line above the composer until the user expands it.
+    @State private var collapsed = !SnapshotContext.subagentExpanded
 
     var body: some View {
         let shown = runs
@@ -1032,7 +1031,19 @@ struct SubagentPanel: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.muted)
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .rotationEffect(.degrees(collapsed ? -90 : 0))
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
             }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.easeOut(duration: 0.16)) { collapsed.toggle() }
+            }
+            .fastTooltip(collapsed ? "展开子代理" : "最小化子代理")
+            if !collapsed {
             ForEach(Array(shown.enumerated()), id: \.offset) { _, r in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Image(systemName: icon(r.state))
@@ -1054,6 +1065,7 @@ struct SubagentPanel: View {
                             .foregroundStyle(Theme.muted)
                     }
                 }
+            }
             }
         }
         .padding(.horizontal, 14)
@@ -1086,6 +1098,9 @@ struct SubagentPanel: View {
 /// shown above the composer like the todo list.
 struct BackgroundPanel: View {
     let jobs: [BackgroundJob]
+    /// Same collapse affordance as the todo panel; starts minimized so the
+    /// panel is one line above the composer until the user expands it.
+    @State private var collapsed = !SnapshotContext.backgroundExpanded
 
     var body: some View {
         // AppStore polls the jobs' status files every 0.5s (so a job that
@@ -1106,7 +1121,19 @@ struct BackgroundPanel: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.muted)
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .rotationEffect(.degrees(collapsed ? -90 : 0))
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
             }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.easeOut(duration: 0.16)) { collapsed.toggle() }
+            }
+            .fastTooltip(collapsed ? "展开后台任务" : "最小化后台任务")
+            if !collapsed {
             ForEach(Array(shown.enumerated()), id: \.offset) { _, j in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Image(systemName: icon(j.state))
@@ -1125,6 +1152,7 @@ struct BackgroundPanel: View {
                             .foregroundStyle(Theme.muted)
                     }
                 }
+            }
             }
         }
         .padding(.horizontal, 14)

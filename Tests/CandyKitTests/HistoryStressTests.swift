@@ -163,7 +163,9 @@ final class HistoryStressTests: XCTestCase {
             _ = await waitUntil(2) { store.state.pending == .none && !store.state.lines.isEmpty }
             XCTAssertEqual(pageCount(log), 2, "refetched on switch round \(i)")
         }
-        XCTAssertEqual(store.state.lines.count, 24 * 2 - 1 + 1 > 0 ? store.state.lines.count : 0)
+        // 24 display messages: 12 user + 12 assistant, plus one gap row per assistant.
+        XCTAssertEqual(store.state.lines.count, 36)
+        XCTAssertEqual(store.state.lines.map(\.text).filter { !$0.isEmpty }.count, 24)
         XCTAssertEqual(store.state.pending, .none)
     }
 

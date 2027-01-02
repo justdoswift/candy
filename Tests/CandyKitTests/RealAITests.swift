@@ -6,16 +6,7 @@ import XCTest
 final class RealAITests: XCTestCase {
     static func enabled() -> Bool { ProcessInfo.processInfo.environment["KIWI_REAL_AI"] == "1" }
 
-    static func kiwiBinary() -> String? {
-        let candidates = [
-            ProcessInfo.processInfo.environment["KIWI_TEST_BIN"],
-            "/Users/gepeng/Documents/coolweb/kiwi/build/kiwi",
-            NSHomeDirectory() + "/.local/bin/kiwi",
-            "/Applications/Candy.app/Contents/Resources/bin/kiwi",
-        ].compactMap { $0 }
-        for c in candidates where FileManager.default.isExecutableFile(atPath: c) { return c }
-        return nil
-    }
+    static func kiwiBinary() -> String? { KiwiTestBinary.find() }
 
     @MainActor
     func makeStore() throws -> (AppStore, URL, [String: String]) {

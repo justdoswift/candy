@@ -128,8 +128,19 @@ final class RobustnessTests: XCTestCase {
             "```\n" + String(repeating: "x", count: 50000),
         ]
         for c in cases {
-            let blocks = MarkdownParser.parse(c)
-            XCTAssertTrue(blocks.count >= 0)
+            _ = MarkdownParser.parse(c)
+        }
+        XCTAssertTrue(MarkdownParser.parse("\n\n\n").isEmpty)
+        XCTAssertEqual(MarkdownParser.parse("# Title").first, .heading(level: 1, text: "Title"))
+        XCTAssertEqual(MarkdownParser.parse("> quote").first, .quote("quote"))
+        // An unclosed fence still flushes its code block at EOF.
+        let unclosed = MarkdownParser.parse("```swift\nlet x = 1")
+        XCTAssertEqual(unclosed.count, 1)
+        if case .code(let lang, let code) = unclosed.first {
+            XCTAssertEqual(lang, "swift")
+            XCTAssertEqual(code, "let x = 1")
+        } else {
+            XCTFail("unclosed fence should produce a code block")
         }
         // Unbalanced table row does not crash and keeps header cells.
         let t = MarkdownParser.parse("| a | b |\n|---|---|\n| 1 |")
@@ -139,7 +150,10 @@ final class RobustnessTests: XCTestCase {
     func testResourceSamplerParseHandlesGarbage() {
         let garbage = "not a ps line\n\n1 2\nfoo bar baz qux quux\n  12 1 100 0.5 /usr/bin/kiwi\n-1 1 100 0.5 x\n"
         let snap = ResourceSampler.parse(psOutput: garbage, selfPID: 12)
-        XCTAssertTrue(snap.rows.count >= 0)
+        XCTAssertEqual(snap.rows.count, 1, "garbage lines must be skipped; only the self row remains")
+        XCTAssertEqual(snap.rows.first?.role, "APP")
+        XCTAssertEqual(snap.totalMemoryBytes, 100 * 1024)
+        XCTAssertEqual(snap.totalCPUPercent, 0.5, accuracy: 0.0001)
         let empty = ResourceSampler.parse(psOutput: "", selfPID: 1)
         XCTAssertEqual(empty.totalMemoryBytes, 0)
     }

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
-VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/Candy/ComposerView.swift | head -1)"
+VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/CandyKit/Version.swift | head -1)"
 if [ -z "$VERSION" ]; then echo "cannot read version" >&2; exit 1; fi
 
 APP="$ROOT/build/Candy.app"

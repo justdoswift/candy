@@ -66,16 +66,7 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
 """#
 
-    static func kiwiBinary() -> String? {
-        let candidates = [
-            ProcessInfo.processInfo.environment["KIWI_TEST_BIN"],
-            "/Users/gepeng/Documents/coolweb/kiwi/build/kiwi",
-            NSHomeDirectory() + "/.local/bin/kiwi",
-            "/Applications/Candy.app/Contents/Resources/bin/kiwi",
-        ].compactMap { $0 }
-        for c in candidates where FileManager.default.isExecutableFile(atPath: c) { return c }
-        return nil
-    }
+    static func kiwiBinary() -> String? { KiwiTestBinary.find() }
 
     static func freePort() -> Int {
         let fd = socket(AF_INET, SOCK_STREAM, 0)

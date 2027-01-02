@@ -224,7 +224,7 @@ public final class AppStore: ObservableObject {
     private var subagentFinishedAt: [String: Date] = [:]
     private var backgroundReconcileTask: Task<Void, Never>?
 
-    public init(client: KiwiClient, env: [String: String] = ProcessInfo.processInfo.environment, appVersion: String = "0.0.4") {
+    public init(client: KiwiClient, env: [String: String] = ProcessInfo.processInfo.environment, appVersion: String = CandyVersion.version) {
         self.client = client
         self.env = env
         self.appVersion = appVersion
@@ -1717,6 +1717,7 @@ public enum GitPublisher {
 public enum SessionFiles {
     public static func directory(env: [String: String] = ProcessInfo.processInfo.environment) -> String {
         if let d = env["KIWI_SESSION_DIR"], !d.isEmpty { return d }
+        if let h = env["CANDY_HOME"], !h.isEmpty { return h + "/sessions" }
         if let h = env["HOME"], !h.isEmpty { return h + "/.local/share/kiwi/sessions" }
         return ""
     }

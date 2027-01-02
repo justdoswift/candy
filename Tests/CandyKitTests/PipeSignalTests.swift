@@ -32,11 +32,12 @@ final class PipeSignalTests: XCTestCase {
         if let pid = client.pid { kill(pid, SIGKILL) }
         // Writing to the dead child must fail gracefully (steer returns false),
         // never terminate this process with SIGPIPE.
+        var lastSteer = true
         for _ in 0..<50 {
-            _ = client.steer("{\"id\":99,\"method\":\"session.steer\",\"session\":\"s1\",\"prompt\":\"x\"}")
+            lastSteer = client.steer("{\"id\":99,\"method\":\"session.steer\",\"session\":\"s1\",\"prompt\":\"x\"}")
             usleep(2_000)
         }
+        XCTAssertFalse(lastSteer, "steer to a killed child must report failure")
         _ = await task.value
-        XCTAssertTrue(true)
     }
 }
