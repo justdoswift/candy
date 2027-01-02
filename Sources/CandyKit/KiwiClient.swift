@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 public enum KiwiLocator {
     /// Resolves the kiwi binary shipped inside a macOS .app bundle from the executable path.
@@ -172,6 +173,12 @@ public final class KiwiClient: @unchecked Sendable {
     }
 
     /// PID of the live kiwi process, if any.
+    /// Test hook: the stdin write fd of the running child, or -1.
+    var stdinWriteFD: Int32 {
+        lock.lock(); defer { lock.unlock() }
+        return inPipe?.fileHandleForWriting.fileDescriptor ?? -1
+    }
+
     public var pid: Int32? {
         lock.lock(); defer { lock.unlock() }
         guard let p = process, p.isRunning else { return nil }
@@ -245,6 +252,12 @@ public final class KiwiClient: @unchecked Sendable {
         p.environment = e
         p.standardOutput = Pipe()
         p.standardInput = Pipe()
+        // Never let a write to a dead child's stdin raise SIGPIPE: its default
+        // action kills the whole app. With NOSIGPIPE the write throws EPIPE,
+        // which steer()/runBlocking() already handle.
+        if let inP = p.standardInput as? Pipe {
+            _ = fcntl(inP.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        }
         // stderr used to go to /dev/null, which threw away panic/abort output
         // from a dying kiwi. Keep it and mirror it into the trace.
         let errP = Pipe()

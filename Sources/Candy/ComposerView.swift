@@ -908,7 +908,7 @@ final class ActivityLineModel: ObservableObject {
 }
 
 enum CandyVersion {
-    static let version = "0.0.52"
+    static let version = "0.0.53"
 }
 
 /// Formats the frozen running status line above the input box (12px, left-aligned):

@@ -78,14 +78,21 @@ final class EventReducerEdgeTests: XCTestCase {
         ev(&s, #"{"type":"tool.nested.end"}"#)
         XCTAssertEqual(s.runtime.nestedRunning, 0)
 
-        let args = "{\"todos\":[{\"text\":\"a\",\"status\":\"completed\"},{\"text\":\"\",\"status\":\"pending\"},{\"text\":\"b\"}]}"
-        let escaped = args.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        ev(&s, "{\"type\":\"tool.end\",\"name\":\"codemode\",\"ok\":true,\"nested\":[{\"tool\":\"checklist\",\"args\":\"\(escaped)\"}]}")
+        // A valid list replaces the panel; any invalid item makes kiwi's
+        // tool_checklist reject the whole call, so nothing is applied.
+        ev(&s, "{\"type\":\"tool.end\",\"name\":\"codemode\",\"ok\":true,\"nested\":[{\"tool\":\"checklist\",\"args\":\"{\\\"todos\\\":[{\\\"text\\\":\\\"a\\\",\\\"status\\\":\\\"completed\\\"},{\\\"text\\\":\\\"b\\\",\\\"status\\\":\\\"pending\\\"}]}\"}]}")
         XCTAssertEqual(s.todos.map(\.text), ["a", "b"])
         XCTAssertEqual(s.todos[0].status, "completed")
         XCTAssertEqual(s.todos[1].status, "pending")
+        let bad = "{\"todos\":[{\"text\":\"c\",\"status\":\"completed\"},{\"text\":\"\",\"status\":\"pending\"},{\"text\":\"d\",\"status\":\"weird\"}]}"
+        let badEsc = bad.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        ev(&s, "{\"type\":\"tool.end\",\"name\":\"codemode\",\"ok\":true,\"nested\":[{\"tool\":\"checklist\",\"args\":\"\(badEsc)\"}]}")
+        XCTAssertEqual(s.todos.map(\.text), ["a", "b"], "invalid list must not half-apply")
+        // Explicit empty list clears the panel.
+        ev(&s, #"{"type":"tool.end","name":"codemode","ok":true,"nested":[{"tool":"checklist","args":"{\"todos\":[]}"}]}"#)
+        XCTAssertTrue(s.todos.isEmpty)
         XCTAssertEqual(s.toolCounts.running, 0)
-        XCTAssertEqual(s.toolCounts.other, 1)
+        XCTAssertEqual(s.toolCounts.other, 3)
         XCTAssertEqual(s.toolName, "")
     }
 
@@ -279,5 +286,58 @@ final class EventReducerEdgeTests: XCTestCase {
         XCTAssertEqual(s.runtimes["s1"]?.lines.count, 3)
         EventReducer.pushError(&s, "等待超过 30 秒被中断，已记录日志")
         XCTAssertTrue(s.lines.contains { $0.text.contains("运行被中断") })
+    }
+
+    func testNormalRunEndCompletesPendingTodos() {
+        var s = AppState()
+        let args = "{\"todos\":[{\"text\":\"done\",\"status\":\"completed\"},{\"text\":\"left\",\"status\":\"pending\"},{\"text\":\"run\",\"status\":\"in_progress\"}]}"
+        let escaped = args.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        ev(&s, "{\"type\":\"tool.end\",\"name\":\"codemode\",\"ok\":true,\"nested\":[{\"tool\":\"checklist\",\"args\":\"\(escaped)\"}]}")
+        XCTAssertEqual(s.todos.count, 3)
+        ev(&s, #"{"type":"run.end","depth":0,"turns":3,"finished":true}"#)
+        XCTAssertTrue(s.todos.allSatisfy { $0.status == "completed" })
+        XCTAssertEqual(s.todos.map(\.text), ["done", "left", "run"])
+    }
+
+    func testUnfinishedRunEndKeepsPendingTodos() {
+        var s = AppState()
+        let args = "{\"todos\":[{\"text\":\"left\",\"status\":\"pending\"}]}"
+        let escaped = args.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        ev(&s, "{\"type\":\"tool.end\",\"name\":\"codemode\",\"ok\":true,\"nested\":[{\"tool\":\"checklist\",\"args\":\"\(escaped)\"}]}")
+        ev(&s, #"{"type":"run.end","depth":0,"turns":3,"finished":false}"#)
+        XCTAssertEqual(s.todos.first?.status, "pending")
+        ev(&s, #"{"type":"run.end","depth":0,"turns":3,"error":"aborted"}"#)
+        XCTAssertEqual(s.todos.first?.status, "pending")
+        ev(&s, #"{"type":"run.end","depth":1,"turns":3,"finished":true}"#)
+        XCTAssertEqual(s.todos.first?.status, "pending")
+    }
+
+    func testRunEndLegacyWithoutFinishedKeepsPendingTodos() {
+        var s = AppState()
+        let args = "{\"todos\":[{\"text\":\"left\",\"status\":\"pending\"}]}"
+        let escaped = args.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        ev(&s, "{\"type\":\"tool.end\",\"name\":\"codemode\",\"ok\":true,\"nested\":[{\"tool\":\"checklist\",\"args\":\"\(escaped)\"}]}")
+        // Older kiwi binaries omit finished: do not guess.
+        ev(&s, #"{"type":"run.end","depth":0,"turns":2}"#)
+        XCTAssertEqual(s.todos.first?.status, "pending")
+        // finished=true but an error is present is not a normal finish.
+        ev(&s, #"{"type":"run.end","depth":0,"turns":2,"finished":true,"error":"aborted"}"#)
+        XCTAssertEqual(s.todos.first?.status, "pending")
+        // finished as a string (defensive) is not treated as true.
+        ev(&s, #"{"type":"run.end","depth":0,"turns":2,"finished":"true"}"#)
+        XCTAssertEqual(s.todos.first?.status, "pending")
+    }
+
+    func testRunEndFinishedWithNoTodosIsHarmlessAndIdempotent() {
+        var s = AppState()
+        ev(&s, #"{"type":"run.end","depth":0,"turns":1,"finished":true}"#)
+        XCTAssertTrue(s.todos.isEmpty)
+        let args = "{\"todos\":[{\"text\":\"a\",\"status\":\"in_progress\"},{\"text\":\"b\",\"status\":\"pending\"}]}"
+        let escaped = args.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        ev(&s, "{\"type\":\"tool.end\",\"name\":\"codemode\",\"ok\":true,\"nested\":[{\"tool\":\"checklist\",\"args\":\"\(escaped)\"}]}")
+        ev(&s, #"{"type":"run.end","depth":0,"turns":2,"finished":true}"#)
+        ev(&s, #"{"type":"run.end","depth":0,"turns":3,"finished":true}"#)
+        XCTAssertEqual(s.todos.map(\.status), ["completed", "completed"])
+        XCTAssertEqual(s.todos.map(\.text), ["a", "b"])
     }
 }

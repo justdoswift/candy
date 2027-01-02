@@ -64,13 +64,24 @@ public enum EventReducer {
                     // The checklist tool's args carry the structured todo list.
                     if name == "checklist", let args = Wire.parse(Wire.string(el["args"])),
                        let todos = args["todos"] as? [[String: Any]] {
-                        let items: [TodoItem] = todos.compactMap { t in
+                        // Mirror kiwi's tool_checklist validation: any item with
+                        // empty text or an unknown status makes the whole call
+                        // fail there, so do not apply a half-valid list here.
+                        // An explicit empty array clears the panel (the tool
+                        // guidance says "or clear it with todos: []").
+                        var items: [TodoItem] = []
+                        var valid = true
+                        for t in todos {
                             let text = Wire.string(t["text"])
-                            guard !text.isEmpty else { return nil }
                             let status = Wire.string(t["status"])
-                            return TodoItem(text: text, status: status.isEmpty ? "pending" : status)
+                            let okStatus = status == "pending" || status == "in_progress" || status == "completed"
+                            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !okStatus {
+                                valid = false
+                                break
+                            }
+                            items.append(TodoItem(text: text, status: status))
                         }
-                        if !items.isEmpty { s.todos = items }
+                        if valid { s.todos = items }
                     }
                 }
             } else {
@@ -155,6 +166,18 @@ public enum EventReducer {
         case "error":
             pushError(&s, Wire.string(object["message"]))
         case "run.end":
+            // Sweet's completeChecklist: a normal finish (model gave a final
+            // answer with no tool call) closes out stale pending items so the
+            // panel does not stay stuck at e.g. 5/6 after the session ended.
+            // Errors, aborts and max-turns exits keep the unfinished list.
+            if Wire.bool(object["finished"], fallback: false)
+                && Wire.int(object["depth"]) == 0
+                && Wire.string(object["error"]).isEmpty
+                && !s.todos.isEmpty {
+                for i in s.todos.indices where s.todos[i].status != "completed" {
+                    s.todos[i].status = "completed"
+                }
+            }
             // Sweet's conclusionDivider: the final answer gets a dim rule above
             // it when the run had tool calls or earlier progress updates.
             let nonEmpty = s.lines.filter {

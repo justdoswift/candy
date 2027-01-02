@@ -83,6 +83,20 @@ class H(http.server.BaseHTTPRequestHandler):
                 {"choices": [{"delta": {}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 50, "completion_tokens": 20, "total_tokens": 70}},
             ])
             return
+        if "CHECK" in last_user:
+            if not tool_since_user:
+                code = 'const r = await tools.checklist({todos:[{text:"done",status:"completed"},{text:"left",status:"pending"}]}); text("ok");'
+                self.sse([
+                    {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "codemode", "arguments": json.dumps({"code": code})}}]}}]},
+                    {"choices": [{"delta": {}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 50, "completion_tokens": 20, "total_tokens": 70}},
+                ])
+                return
+            if "TRUNC" in last_user:
+                self.sse([
+                    {"choices": [{"delta": {"content": "partial answer"}}]},
+                    {"choices": [{"delta": {}, "finish_reason": "length"}], "usage": {"prompt_tokens": 50, "completion_tokens": 20, "total_tokens": 70}},
+                ])
+                return
         if "SLOW" in last_user:
             time.sleep(2.0)
             text = "慢回答"
@@ -478,5 +492,35 @@ http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
         XCTAssertTrue(unread, "unread=\(h.store.state.unread) sidA=\(sidA) cur=\(h.store.state.current)")
         h.store.open(sidA)
         XCTAssertFalse(h.store.state.unread.contains(sidA))
+    }
+
+    @MainActor
+    func testChecklistPendingItemCompletedOnNormalFinish() async throws {
+        let h = try startHarness()
+        defer { stopHarness(h) }
+        await h.store.bootstrap()
+        h.store.state.current = ""
+        h.store.state.input = "CHECK 待办收尾"
+        h.store.send()
+        let done = await waitUntil(20) { !h.store.state.running && h.store.state.lines.contains { $0.kind == .assistant && $0.text.contains("你好，这是回答") } }
+        XCTAssertTrue(done, "lines=\(h.store.state.lines.map { "\($0.kind):\($0.text)" })")
+        XCTAssertEqual(h.store.state.todos.map(\.text), ["done", "left"])
+        XCTAssertTrue(h.store.state.todos.allSatisfy { $0.status == "completed" }, "todos=\(h.store.state.todos)")
+        let reqs = readRequests(h.requestsLog)
+        XCTAssertGreaterThanOrEqual(reqs.count, 2, "tool call should produce a second request")
+    }
+
+    @MainActor
+    func testChecklistPendingItemKeptOnTruncatedFinish() async throws {
+        let h = try startHarness()
+        defer { stopHarness(h) }
+        await h.store.bootstrap()
+        h.store.state.current = ""
+        h.store.state.input = "CHECKTRUNC 截断收尾"
+        h.store.send()
+        let done = await waitUntil(20) { !h.store.state.running && h.store.state.lines.contains { $0.kind == .assistant && $0.text.contains("partial answer") } }
+        XCTAssertTrue(done, "lines=\(h.store.state.lines.map { "\($0.kind):\($0.text)" })")
+        XCTAssertEqual(h.store.state.todos.map(\.text), ["done", "left"])
+        XCTAssertEqual(h.store.state.todos.map(\.status), ["completed", "pending"])
     }
 }
