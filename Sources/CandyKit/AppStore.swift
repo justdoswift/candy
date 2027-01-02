@@ -87,12 +87,11 @@ public final class AppStore: ObservableObject {
         // top: the hidden transcript then builds its rows chunk by chunk
         // during the loading beat, so revealing it costs no extra frame.
         var rt = state.runtimes[sid] ?? SessionRuntime()
-        let collapsed = AppStore.collapseCompacted(page.lines)
-        rt.lines = collapsed
+        rt.lines = page.lines
         rt.newest = -1
         rt.newAssistantLine = false
         rt.autoScroll = true
-        rt.historyHasMore = collapsed.count == page.lines.count && page.count > 0 && page.count < page.total
+        rt.historyHasMore = page.count > 0 && page.count < page.total
         rt.historyLoading = false
         rt.revealCount = 2
         rt.revealTick &+= 1
@@ -125,19 +124,6 @@ public final class AppStore: ObservableObject {
             }
         }
         return n
-    }
-
-    /// kiwi's one-line marker for a compaction summary (and the local marker
-    /// appended when a live compaction succeeds).
-    private static func isCompactionHint(_ line: Line) -> Bool {
-        line.kind == .hint && line.text.contains("上下文已压缩")
-    }
-
-    /// Keeps only the newest compaction marker and everything after it, so
-    /// the archived pre-compaction messages stay out of the transcript.
-    private static func collapseCompacted(_ lines: [Line]) -> [Line] {
-        guard let idx = lines.lastIndex(where: isCompactionHint) else { return lines }
-        return Array(lines[idx...])
     }
 
     /// Loads the next older page when the top of the transcript becomes
@@ -181,10 +167,8 @@ public final class AppStore: ObservableObject {
             }
             if let page {
                 if page.count > 0 {
-                    let merged = page.lines + cur.lines
-                    let collapsed = AppStore.collapseCompacted(merged)
-                    cur.lines = collapsed
-                    cur.historyHasMore = collapsed.count == merged.count && offset + page.count < page.total
+                    cur.lines = page.lines + cur.lines
+                    cur.historyHasMore = offset + page.count < page.total
                     cur.prependTick &+= 1
                 } else {
                     cur.historyHasMore = false
@@ -672,15 +656,14 @@ public final class AppStore: ObservableObject {
             return
         }
         let res = obj["result"] as? [String: Any] ?? [:]
-        let summary = Wire.string(res["summary"])
         let before = Wire.int(res["before"])
         var rt = state.runtimes[sid] ?? SessionRuntime()
-        // Compaction shrinks the model context only. In the transcript the
-        // pre-compaction messages fold into one marker line, matching what
-        // reopening the session shows (kiwi keeps the summary model-facing).
-        rt.lines = [Line(kind: .hint, marker: " ", text: "\(auto ? "自动压缩：" : "")上下文已压缩 · 原 \(before) 条消息", dividerBefore: true)]
+        // Compaction shrinks the model context only. The pre-compaction
+        // messages stay in the transcript (kiwi archives them for the UI), with
+        // one marker line appended where the summary takes over.
+        rt.lines.append(Line(kind: .hint, marker: " ", text: "\(auto ? "自动压缩：" : "")上下文已压缩 · 原 \(before) 条消息", dividerBefore: true))
+        rt.newest = rt.lines.count - 1
         rt.ctxTokens = 0
-        rt.newest = 0
         rt.autoScroll = true
         rt.scrollTick &+= 1
         state.runtimes[sid] = rt
@@ -825,10 +808,10 @@ public final class AppStore: ObservableObject {
         let payload = AttachmentBuilder.build(prompt: raw, attachments: atts)
         state.input = ""
         state.attachments = []
-        state.lines.append(Line(kind: .user, marker: "❯", text: payload.display))
-        state.newest = state.lines.count - 1
-        state.autoScroll = true
-        state.scrollTick &+= 1
+        // Show it above the composer as pending; it enters the transcript only
+        // when kiwi injects it (user.steer event), so it never lands in the
+        // middle of the answer that is still streaming.
+        state.pendingSteers.append(PendingSteer(display: payload.display, prompt: payload.prompt, images: payload.images))
         if sid.isEmpty {
             // New session still being created: send the steer as soon as the
             // session id arrives (see handleNewForSend).
@@ -840,6 +823,11 @@ public final class AppStore: ObservableObject {
         let ok = c.steer(req)
         trace.emit("steer", ["session": sid, "prompt_chars": payload.prompt.count, "ok": ok])
         if !ok {
+            // Roll back the pending entry and give the text back to the input.
+            if let i = state.pendingSteers.lastIndex(where: { $0.prompt == payload.prompt && $0.display == payload.display }) {
+                state.pendingSteers.remove(at: i)
+            }
+            state.input = raw
             state.lines.append(Line(kind: .error, marker: "!", text: "插队发送失败：会话进程未运行"))
         }
     }
@@ -1453,6 +1441,14 @@ public final class AppStore: ObservableObject {
             rt.runStartedAt = nil
             rt.pending = .none
             rt.stopRequested = false
+            // A steer that was never injected (run errored/cancelled) still
+            // belongs in the transcript rather than lingering as pending.
+            if !rt.pendingSteers.isEmpty {
+                for st in rt.pendingSteers {
+                    rt.lines.append(Line(kind: .user, marker: "❯", text: st.display))
+                }
+                rt.pendingSteers.removeAll()
+            }
             if !ok { EventReducer.pushError(&rt, Wire.string(obj["error"])) }
             state.runtimes[sid] = rt
             if ok {

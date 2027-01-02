@@ -87,6 +87,9 @@ struct ComposerView: View {
                 if !store.state.attachments.isEmpty {
                     attachmentStrip
                 }
+                if !store.state.pendingSteers.isEmpty {
+                    pendingSteerStrip
+                }
                 input
                 toolbar
             }
@@ -515,6 +518,34 @@ struct ComposerView: View {
         .padding(6)
         .frame(minWidth: 220, maxWidth: 380, alignment: .leading)
         .modifier(GlassSurface(radius: 14))
+    }
+
+    /// Steer messages sent mid-stream: shown here as pending until kiwi
+    /// injects them at the next turn boundary (they then join the transcript).
+    private var pendingSteerStrip: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(store.state.pendingSteers) { st in
+                HStack(spacing: 6) {
+                    Image(systemName: "text.bubble")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.accent)
+                    Text(st.display)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.ink2)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    Text("待发送")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize()
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(GlassPill(radius: 10))
+            }
+        }
     }
 
     private var attachmentStrip: some View {

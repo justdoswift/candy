@@ -38,6 +38,7 @@ final class SteerTests: XCTestCase {
             "        if req.get(\"method\") == \"session.steer\":",
             "            open(\"SEEN\", \"a\").write(req.get(\"prompt\", \"\") + \"\\n\")",
             "            emit({\"type\":\"response\",\"id\":mid,\"ok\":True,\"result\":{\"queued\":True}})",
+            "            emit({\"type\":\"user.steer\",\"turn\":2})",
             "        elif req.get(\"method\") == \"session.send\":",
             "            def run(mid=mid, sid=req.get(\"session\",\"\")):",
             "                emit({\"type\":\"turn.start\",\"turn\":1,\"depth\":0})",
@@ -69,7 +70,18 @@ final class SteerTests: XCTestCase {
             store.steer()
             XCTAssertTrue(store.state.running, "steer ack must not finish the running send")
             XCTAssertEqual(store.state.input, "")
-            XCTAssertTrue(store.state.lines.contains { $0.kind == .user && $0.text == "插队消息" })
+            // Steer is pending above the composer until kiwi injects it; it
+            // must not land in the middle of the still-streaming answer.
+            XCTAssertTrue(store.state.pendingSteers.contains { $0.display == "插队消息" })
+        }
+        for _ in 0..<100 {
+            let injected = await MainActor.run { store.state.lines.contains { $0.kind == .user && $0.text == "插队消息" } }
+            if injected { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        await MainActor.run {
+            XCTAssertTrue(store.state.lines.contains { $0.kind == .user && $0.text == "插队消息" }, "user.steer must promote the pending steer into the transcript")
+            XCTAssertFalse(store.state.pendingSteers.contains { $0.display == "插队消息" })
         }
         for _ in 0..<100 {
             let done = await MainActor.run { !store.state.running }
@@ -137,8 +149,12 @@ final class SteerTests: XCTestCase {
             let tick = store.state.scrollTick
             store.state.input = "插队"
             store.steer()
-            XCTAssertTrue(store.state.autoScroll, "steering must jump back to the bottom")
-            XCTAssertGreaterThan(store.state.scrollTick, tick)
+            // Steering shows a pending entry; it does not jump the transcript
+            // and does not insert a row into the streaming answer.
+            XCTAssertFalse(store.state.autoScroll, "steering must not yank the viewport")
+            XCTAssertEqual(store.state.scrollTick, tick)
+            XCTAssertTrue(store.state.pendingSteers.contains { $0.display == "插队" })
+            XCTAssertFalse(store.state.lines.contains { $0.kind == .user && $0.text == "插队" })
         }
         for _ in 0..<100 {
             let done = await MainActor.run { !store.state.running }

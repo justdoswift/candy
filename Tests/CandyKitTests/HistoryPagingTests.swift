@@ -99,7 +99,7 @@ final class HistoryPagingTests: XCTestCase {
         XCTAssertEqual(store.state.pending, .none)
     }
 
-    func testCompactedSessionShowsOnlyMarkerAndPostCompactionMessages() async throws {
+    func testCompactedSessionKeepsArchivedHistoryVisible() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-compact-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -149,15 +149,23 @@ final class HistoryPagingTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertTrue(sawTail, "tail page not shown; lines=\(store.state.lines.map(\.text).suffix(5))")
-        // Older pages must never resurrect archived pre-compaction messages.
-        for _ in 0..<6 {
+        // Compaction only shrinks the model context: the archived
+        // pre-compaction messages stay in the transcript and page in above.
+        for _ in 0..<8 {
             store.loadOlderHistory()
             try await Task.sleep(nanoseconds: 200_000_000)
         }
         let texts = store.state.lines.map(\.text)
         XCTAssertTrue(texts.contains("new-u"))
         XCTAssertTrue(texts.contains("new-a"))
-        XCTAssertFalse(texts.contains { $0.hasPrefix("old-") }, "pre-compaction history leaked: \(texts.prefix(4))")
+        XCTAssertTrue(texts.contains("old-u0"), "pre-compaction history missing: \(texts.prefix(4))")
+        XCTAssertTrue(texts.contains("old-a39"))
+        let marker = texts.firstIndex { $0.contains("上下文已压缩") }
+        XCTAssertNotNil(marker)
+        if let marker {
+            XCTAssertTrue(texts[..<marker].contains("old-a39"))
+            XCTAssertTrue(texts[(marker + 1)...].contains("new-u"))
+        }
         XCTAssertEqual(texts.filter { $0.contains("上下文已压缩") }.count, 1)
         XCTAssertFalse(store.state.historyHasMore)
         client.cancel()

@@ -163,6 +163,14 @@ public enum EventReducer {
                 flow: Wire.int(object["flow_ms"])
             )
             if rate > 0 { s.speedRate10 = rate }
+        case "user.steer":
+            // kiwi injected the steered message into the next turn: it now
+            // becomes a real user line at the right point in the transcript.
+            if !s.pendingSteers.isEmpty {
+                let st = s.pendingSteers.removeFirst()
+                s.newAssistantLine = true
+                s.lines.append(Line(kind: .user, marker: "❯", text: st.display))
+            }
         case "error":
             pushError(&s, Wire.string(object["message"]))
         case "run.end":

@@ -18,6 +18,21 @@ public enum Pending: Equatable, Sendable {
 /// Everything that belongs to one conversation: its transcript, live run
 /// status, composer draft and per-turn counters. Kept per session so several
 /// sessions can run in parallel and switching is instant.
+/// A steer message sent mid-stream: shown above the composer until kiwi
+/// injects it at the next turn boundary (user.steer event).
+public struct PendingSteer: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public var display: String
+    public var prompt: String
+    public var images: [String]
+    public init(display: String, prompt: String, images: [String]) {
+        self.id = UUID()
+        self.display = display
+        self.prompt = prompt
+        self.images = images
+    }
+}
+
 public struct SessionRuntime: Sendable, Equatable {
     public var lines: [Line] = []
     /// Auto-follow the bottom while streaming; cleared when the user scrolls up.
@@ -59,6 +74,9 @@ public struct SessionRuntime: Sendable, Equatable {
     public var pending: Pending = .none
     public var queuedPrompt: String = ""
     public var queuedImages: [String] = []
+    /// Steer messages the user sent while a run is streaming: shown above the
+    /// composer as pending until kiwi actually injects them (user.steer event).
+    public var pendingSteers: [PendingSteer] = []
     public var stopRequested: Bool = false
     /// Live thinking token estimate (CJK chars count 1, other chars /4).
     public var thinkingTokens: Int = 0
@@ -189,6 +207,10 @@ public struct AppState: Sendable {
     public var queuedImages: [String] {
         get { runtimes[current]?.queuedImages ?? [] }
         set { runtimes[current, default: SessionRuntime()].queuedImages = newValue }
+    }
+    public var pendingSteers: [PendingSteer] {
+        get { runtimes[current]?.pendingSteers ?? [] }
+        set { runtimes[current, default: SessionRuntime()].pendingSteers = newValue }
     }
     public var stopRequested: Bool {
         get { runtimes[current]?.stopRequested ?? false }
