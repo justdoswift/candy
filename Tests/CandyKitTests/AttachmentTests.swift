@@ -9,6 +9,25 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(Attachment.make(path: "/tmp/a.png").name, "a.png")
     }
 
+    func testExistingPastedImagePath() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-paste-path-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let img = dir.appendingPathComponent("企业微信截图 1.PNG")
+        try Data([1, 2, 3]).write(to: img)
+        let txt = dir.appendingPathComponent("notes.md")
+        try "hi".write(to: txt, atomically: true, encoding: .utf8)
+
+        XCTAssertEqual(Attachment.existingPastedImagePath("  \(img.path)\n"), img.path)
+        XCTAssertEqual(Attachment.existingPastedImagePath(img.absoluteString), img.path)
+        XCTAssertNil(Attachment.existingPastedImagePath(txt.path))
+        XCTAssertNil(Attachment.existingPastedImagePath(dir.appendingPathComponent("missing.png").path))
+        XCTAssertNil(Attachment.existingPastedImagePath("看这张图 \(img.path)"))
+        XCTAssertNil(Attachment.existingPastedImagePath("\(img.path)\n\(img.path)"))
+        XCTAssertNil(Attachment.existingPastedImagePath("/tmp/shot.png"))
+        XCTAssertNil(Attachment.existingPastedImagePath(""))
+    }
+
     func testBuilderAppendsFilesAndCollectsImages() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-attach-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

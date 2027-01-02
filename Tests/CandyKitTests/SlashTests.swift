@@ -126,6 +126,27 @@ final class SlashTests: XCTestCase {
     }
 
     @MainActor
+    func testExistingAbsolutePathIsNotACommand() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-slash-path-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stub = try makeStub(dir)
+        let img = dir.appendingPathComponent("shot.png")
+        try Data([1, 2, 3]).write(to: img)
+        let client = KiwiClient(binary: stub, env: ProcessInfo.processInfo.environment)
+        let store = AppStore(client: client, env: ["CANDY_HOME": dir.path])
+        store.state.input = img.path
+        XCTAssertFalse(store.handleSlashIfNeeded())
+        XCTAssertEqual(store.state.input, img.path)
+        // Unknown commands keep the user's original casing in the error.
+        store.state.input = "/Unknown-Cmd"
+        XCTAssertTrue(store.handleSlashIfNeeded())
+        XCTAssertTrue(store.state.lines.contains { $0.text.contains("未知命令：/Unknown-Cmd") })
+        XCTAssertFalse(store.state.lines.contains { $0.text.contains("unknown-cmd") })
+        client.shutdown()
+    }
+
+    @MainActor
     func testRpcSlashCommands() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("candy-slash2-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

@@ -7,10 +7,9 @@ import CandyKit
 enum SnapshotContext {
     nonisolated(unsafe) static var isRendering = false
     nonisolated(unsafe) static var debugTooltip: (text: String, rect: CGRect)?
-    /// Start the todo panel collapsed (snapshot scenario "todocollapsed").
-    nonisolated(unsafe) static var todoCollapsed = false
-    /// Snapshot-only: expand the subagent / background panels, which are
-    /// collapsed by default.
+    /// Snapshot-only: expand the todo / subagent / background panels, which
+    /// are all collapsed by default.
+    nonisolated(unsafe) static var todoExpanded = false
     nonisolated(unsafe) static var subagentExpanded = false
     nonisolated(unsafe) static var backgroundExpanded = false
 }
@@ -251,7 +250,7 @@ enum SnapshotRunner {
         }
         let themes = ThemeController(env: ["CANDY_HOME": "/tmp/candy-snapshot-none"], overrideID: themeID)
         SnapshotContext.isRendering = true
-        SnapshotContext.todoCollapsed = scenario == "todocollapsed"
+        SnapshotContext.todoExpanded = scenario == "panelsexpanded"
         SnapshotContext.subagentExpanded = scenario == "panelsexpanded"
         SnapshotContext.backgroundExpanded = scenario == "panelsexpanded"
         let view = RootView(store: store, themes: themes)

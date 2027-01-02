@@ -26,6 +26,24 @@ public struct Attachment: Identifiable, Sendable, Equatable {
         let kind: AttachmentKind = imageExtensions.contains(ext) ? .image : .file
         return Attachment(kind: kind, path: path, name: (path as NSString).lastPathComponent)
     }
+
+    /// When a clipboard only carries the plain-text path of an existing local
+    /// image (WeWork copies the screenshot path before the image data is
+    /// available), return that path so ⌘V can attach it instead of pasting
+    /// the path into the composer. Only single-line, existing image files
+    /// qualify; ordinary text and non-image paths stay plain text.
+    public static func existingPastedImagePath(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("\n"), !trimmed.contains("\r") else { return nil }
+        var path = trimmed
+        if let url = URL(string: trimmed), url.isFileURL { path = url.path }
+        guard path.hasPrefix("/") else { return nil }
+        let ext = (path as NSString).pathExtension.lowercased()
+        guard imageExtensions.contains(ext) else { return nil }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue else { return nil }
+        return path
+    }
 }
 
 public struct TodoItem: Sendable, Equatable {

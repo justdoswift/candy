@@ -176,6 +176,13 @@ struct ComposerView: View {
                 return true
             }
         }
+        // Some apps (e.g. WeWork) expose a copied screenshot as a plain-text
+        // path first and only later provide the image data. Attach it when
+        // the path points to an existing local image.
+        if let text = pb.string(forType: .string), let path = Attachment.existingPastedImagePath(text) {
+            store.addAttachment(path: path)
+            return true
+        }
         return false
     }
 
@@ -945,9 +952,9 @@ struct FileDropModifier: ViewModifier {
 /// codemode checklist tool has todos.
 struct TodoPanel: View {
     let todos: [TodoItem]
-    /// Header collapses the list to just "待办 1/3" so it stops taking space
-    /// above the composer; click the header again to expand.
-    @State private var collapsed = SnapshotContext.todoCollapsed
+    /// Starts minimized to just "待办 1/3" so it stops taking space above the
+    /// composer; click the header to expand.
+    @State private var collapsed = !SnapshotContext.todoExpanded
 
     private var done: Int { todos.filter { $0.status == "completed" }.count }
 

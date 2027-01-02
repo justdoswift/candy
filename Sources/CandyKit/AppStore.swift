@@ -499,6 +499,13 @@ public final class AppStore: ObservableObject {
     public func handleSlashIfNeeded() -> Bool {
         let raw = state.input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard raw.hasPrefix("/"), !raw.hasPrefix("/skill:") else { return false }
+        // An absolute path to an existing file (for example a pasted image
+        // path) is message text, not a slash command. Directories such as
+        // "/" still fall through to the normal command handling.
+        var isDir: ObjCBool = false
+        if !raw.contains("\n"), FileManager.default.fileExists(atPath: raw, isDirectory: &isDir), !isDir.boolValue {
+            return false
+        }
         state.input = ""
         handleSlash(raw)
         return true
@@ -512,6 +519,7 @@ public final class AppStore: ObservableObject {
             name = String(body[..<sp])
             args = String(body[sp...]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        let displayName = name
         name = name.lowercased()
         trace.emit("slash", ["cmd": name, "args_chars": args.count])
         if name.isEmpty { note("输入 / 选择命令，或输入 /help 查看命令列表。"); return }
@@ -639,7 +647,7 @@ public final class AppStore: ObservableObject {
         case "quit":
             NSApp.terminate(nil)
         default:
-            note("未知命令：/\(name)（输入 /help 查看命令列表）")
+            note("未知命令：/\(displayName)（输入 /help 查看命令列表）")
         }
     }
 
